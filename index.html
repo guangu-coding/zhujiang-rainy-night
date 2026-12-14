@@ -202,6 +202,28 @@
   .cineui button:hover{ color:#fff; background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.32); }
   .cineui .esc{ font-size:9px; letter-spacing:.22em; color:rgba(233,240,247,.32); }
 
+  .txtpanel{
+    position:fixed; left:50%; bottom:calc(11.5vh + 30px); z-index:32;
+    transform:translateX(-50%) translateY(10px);
+    display:flex; align-items:center; gap:8px; padding:7px 8px 7px 16px;
+    border-radius:999px; border:1px solid rgba(255,255,255,.16);
+    background:rgba(9,13,20,.84); box-shadow:0 14px 44px rgba(0,0,0,.5);
+    opacity:0; pointer-events:none; transition:opacity .28s ease, transform .28s ease;
+  }
+  .txtpanel.on{ opacity:1; pointer-events:auto; transform:translateX(-50%); }
+  .txtpanel input{
+    width:232px; border:0; background:transparent; outline:none;
+    color:#eaf1f8; font-family:inherit; font-size:12.5px; letter-spacing:.08em;
+  }
+  .txtpanel input::placeholder{ color:rgba(233,240,247,.34); }
+  .txtpanel button{
+    border:0; border-radius:999px; padding:7px 14px; cursor:pointer;
+    background:rgba(255,200,130,.16); color:#ffd7a8;
+    font-family:inherit; font-size:11px; letter-spacing:.16em;
+    transition:background .25s, color .25s;
+  }
+  .txtpanel button:hover{ background:rgba(255,200,130,.28); color:#fff; }
+
   .cinecap{
     position:fixed; left:50%; bottom:calc(11.5vh + 24px); z-index:26; pointer-events:none;
     transform:translateX(-50%) translateY(8px);
@@ -260,6 +282,8 @@
     <button id="btnSound" title="环境音">♪</button>
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
+    <button id="btnText" title="楼体投字">字</button>
+    <button id="btnMirror" title="双重时空：江里是另一个时刻">◑</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
@@ -271,6 +295,10 @@
     <span>雨量</span>
     <input id="rainRange" type="range" min="0" max="100" value="55" step="1" aria-label="雨量">
     <span class="rv" id="rainVal">55</span>
+  </div>
+  <div class="txtpanel" id="txtPanel">
+    <input id="txtInput" maxlength="16" placeholder="写一句话，投到楼体上" />
+    <button id="txtGo">投 上 墙</button>
   </div>
   <div class="hint" id="hint">拖动环视 · 滚轮变焦 · 双击复位</div>
   <nav class="dock" id="dock">
@@ -24068,6 +24096,8 @@
   ${GLSL_COMMON}
   uniform vec3 uWall, uWarmC, uCoolC, uFogColor, uMist;
   uniform float uFogDensity, uPix, uDusk, uShow, uShowT;
+  uniform sampler2D uText;
+  uniform float uTextAmt, uTextScroll, uBeat;
   varying vec3 vW, vN, vSize, vParam;
   varying float vCrown;
   varying float vY0;
@@ -24141,6 +24171,24 @@
     vec3 crownC = mix(uWarmC, uCoolC, step(0.55, hash21(vec2(seed, 7.1))));
     emit += crownC * vCrown * smoothstep(0.94, 1.0, hN) * 0.58;
 
+    // 音乐：整片楼海跟着鼓点呼吸
+    emit *= 1.0 + 1.15 * uBeat;
+
+    // 楼体投字：只投在朝江（法线沿 Z）的立面上，像真实的灯光秀上墙
+    if (uTextAmt > 0.001 && abs(vN.z) > 0.45) {
+      float band0 = 58.0, band1 = 176.0;
+      if (vY0 > band0 && vY0 < band1) {
+        float sx = vN.z > 0.0 ? 1.0 : -1.0;
+        float tx = fract((vW.x * sx + 900.0) / 620.0 + uTextScroll);
+        float ty = (vY0 - band0) / (band1 - band0);
+        float ta = texture2D(uText, vec2(tx, ty)).a;
+        float ted = smoothstep(0.0, 0.10, ty) * (1.0 - smoothstep(0.90, 1.0, ty));
+        vec3 tcol = vec3(1.0, 0.88, 0.66);
+        emit += tcol * ta * uTextAmt * ted * (0.55 + 0.85 * mask);
+        wall += tcol * ta * uTextAmt * ted * 0.05;
+      }
+    }
+
     float d = distance(vW, cameraPosition);
     // \u8D8A\u8FDC\u7A97\u706F\u8D8A\u5F31\uFF1A\u8FDC\u666F\u53EA\u7559\u96FE\u91CC\u7684\u8F6E\u5ED3\uFF0C\u907F\u514D\u6574\u7247\u697C\u6D77\u7CCA\u6210\u767D\u566A
     float att = mix(1.0, 0.32, smoothstep(280.0, 2300.0, d));
@@ -24167,6 +24215,19 @@
   }
 `;
       var towerMats = [];
+      // ---- 楼体投字：一张 canvas 纹理，所有楼共用同一组 uniform ----
+      var TEXT_CV = document.createElement("canvas");
+      TEXT_CV.width = 1024;
+      TEXT_CV.height = 256;
+      var TEXT_CTX = TEXT_CV.getContext("2d");
+      var TEXT_TEX = new CanvasTexture(TEXT_CV);
+      TEXT_TEX.minFilter = LinearFilter;
+      TEXT_TEX.magFilter = LinearFilter;
+      TEXT_TEX.generateMipmaps = false;
+      var U_TEXT = { value: TEXT_TEX };
+      var U_TEXTAMT = { value: 0 };
+      var U_TEXTSCROLL = { value: 0 };
+      var U_BEAT = { value: 0 };
       function towerMaterial(opt = {}) {
         const m = new ShaderMaterial({
           uniforms: {
@@ -24179,7 +24240,11 @@
             uDusk: { value: 0 },
             uPix: { value: 1e-3 },
             uShow: { value: 0 },
-            uShowT: { value: 0 }
+            uShowT: { value: 0 },
+            uText: U_TEXT,
+            uTextAmt: U_TEXTAMT,
+            uTextScroll: U_TEXTSCROLL,
+            uBeat: U_BEAT
           },
           vertexShader: TOWER_VERT,
           fragmentShader: TOWER_FRAG
@@ -26340,6 +26405,8 @@
         bgmOn = !bgmOn;
         btnBgm.classList.toggle("on", bgmOn);
         if (bgmOn) {
+          ensureBgmAnalyser();
+          if (bgmCtxA && bgmCtxA.state === "suspended") bgmCtxA.resume();
           const p = el.play();
           if (p && p.catch) p.catch(() => {});
           fadeBgm(0.4, 1400);
@@ -26347,6 +26414,96 @@
           fadeBgm(0, 700);
           setTimeout(() => { if (!bgmOn) el.pause(); }, 780);
         }
+      });
+      // ---- 音乐驱动：读 BGM 低频，让整片楼海跟着鼓点呼吸 ----
+      var bgmCtxA = null, bgmAnalyser = null, bgmBins = null;
+      var beatAvg = 0, beatPulse = 0;
+      function ensureBgmAnalyser() {
+        if (bgmAnalyser) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        try {
+          bgmCtxA = new AC();
+          const node = bgmCtxA.createMediaElementSource(ensureBgm());
+          bgmAnalyser = bgmCtxA.createAnalyser();
+          bgmAnalyser.fftSize = 512;
+          bgmAnalyser.smoothingTimeConstant = 0.7;
+          bgmBins = new Uint8Array(bgmAnalyser.frequencyBinCount);
+          node.connect(bgmAnalyser);
+          bgmAnalyser.connect(bgmCtxA.destination);
+        } catch (err) {
+          bgmAnalyser = null;
+        }
+      }
+      function updateMusic(dt) {
+        if (bgmAnalyser && bgmOn) {
+          if (bgmCtxA && bgmCtxA.state === "suspended") bgmCtxA.resume();
+          bgmAnalyser.getByteFrequencyData(bgmBins);
+          let bass = 0;
+          for (let i = 1; i < 10; i++) bass += bgmBins[i];
+          bass /= 9 * 255;
+          beatAvg += (bass - beatAvg) * Math.min(1, dt * 4.5);
+          const hit = Math.max(0, bass - beatAvg * 1.22);
+          beatPulse = Math.max(beatPulse * Math.exp(-dt * 3.4), Math.min(1, hit * 2.8));
+        } else {
+          beatPulse *= Math.exp(-dt * 4);
+        }
+        U_BEAT.value = beatPulse;
+      }
+      // ---- 楼体投字 ----
+      var txtPanel = document.getElementById("txtPanel");
+      var txtInput = document.getElementById("txtInput");
+      var textOn = false;
+      var textAmt = 0;
+      function drawTextOnCanvas(s) {
+        const g = TEXT_CTX;
+        g.clearRect(0, 0, TEXT_CV.width, TEXT_CV.height);
+        g.fillStyle = "#ffffff";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.font = '600 126px "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+        g.fillText(s, TEXT_CV.width / 2, TEXT_CV.height / 2);
+        TEXT_TEX.needsUpdate = true;
+      }
+      function syncTextBtn() {
+        document.getElementById("btnText").classList.toggle("on", textOn);
+      }
+      function applyText() {
+        const s = (txtInput.value || "").trim();
+        txtPanel.classList.remove("on");
+        if (!s) {
+          textOn = false;
+          syncTextBtn();
+          toast("投字已撤下");
+          return;
+        }
+        drawTextOnCanvas(s);
+        textOn = true;
+        syncTextBtn();
+        toast("已投到楼体上");
+      }
+      function toggleText() {
+        if (textOn) {
+          textOn = false;
+          txtPanel.classList.remove("on");
+          syncTextBtn();
+          toast("投字已撤下");
+          return;
+        }
+        txtPanel.classList.add("on");
+        setTimeout(() => txtInput.focus(), 60);
+      }
+      document.getElementById("btnText").addEventListener("click", toggleText);
+      document.getElementById("txtGo").addEventListener("click", applyText);
+      txtInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") applyText();
+      });
+      // ---- 双重时空：江里的倒影跑另一个时刻 ----
+      var mirrorOn = false;
+      document.getElementById("btnMirror").addEventListener("click", () => {
+        mirrorOn = !mirrorOn;
+        document.getElementById("btnMirror").classList.toggle("on", mirrorOn);
+        toast(mirrorOn ? "江里是另一个时刻" : "倒影已同步");
       });
       var showOn = false;
       var showK = 0;
@@ -26524,7 +26681,24 @@
         const prevTarget = renderer.getRenderTarget();
         renderer.setRenderTarget(reflRT);
         renderer.clear();
+        // 双重时空：渲染倒影时把天色切到另一个时刻，水里和岸上不是同一个时间
+        let savedSky = 0;
+        let savedTw = null;
+        if (mirrorOn) {
+          const rd = 1 - duskK;
+          savedSky = sky.material.uniforms.uDusk.value;
+          sky.material.uniforms.uDusk.value = rd;
+          savedTw = [];
+          for (const m of towerMats) {
+            savedTw.push(m.uniforms.uDusk.value);
+            m.uniforms.uDusk.value = rd;
+          }
+        }
         renderer.render(scene, reflectCam);
+        if (savedTw) {
+          sky.material.uniforms.uDusk.value = savedSky;
+          for (let i = 0; i < towerMats.length; i++) towerMats[i].uniforms.uDusk.value = savedTw[i];
+        }
         renderer.setRenderTarget(prevTarget);
         water.visible = true;
         ground.visible = true;
@@ -26538,6 +26712,10 @@
         const pix = 2 * Math.tan(camera.fov * Math.PI / 360) / (window.innerHeight * renderer.getPixelRatio());
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
+        updateMusic(dt);
+        textAmt += ((textOn ? 1 : 0) - textAmt) * (1 - Math.exp(-dt * 3));
+        U_TEXTAMT.value = textAmt;
+        if (textOn) U_TEXTSCROLL.value = (U_TEXTSCROLL.value + dt * 0.035) % 1;
         waterMat.uniforms.uTime.value = t;
         groundMat.uniforms.uTime.value = t;
         sky.material.uniforms.uTime.value = t;
@@ -26554,7 +26732,7 @@
         const wantCine = cine ? 1 : 0;
         const gu = gradePass.uniforms.uCine;
         gu.value += (wantCine - gu.value) * (1 - Math.exp(-dt * 2.2));
-        bloom.strength = 0.42 - 0.18 * duskK + 0.1 * gu.value + 0.12 * showK;
+        bloom.strength = 0.42 - 0.18 * duskK + 0.1 * gu.value + 0.12 * showK + 0.18 * U_BEAT.value;
         gradePass.uniforms.uWet.value += (curRainE - gradePass.uniforms.uWet.value) * (1 - Math.exp(-dt * 1.6));
         if (FP.on && umbrella) umbrella.visible = curRainE > 0.02;
         for (const r of rainLayers) {
