@@ -24219,42 +24219,18 @@
       var towerGeos = [];
       var accentCool = [];
       var accentWarm = [];
+      var shopWarm = [];
+      var shopCool = [];
       function pushBox(x, z, w, d, h, opt = {}) {
+        const geo = new BoxGeometry(w, h, d);
+        if (opt.rot) geo.rotateY(opt.rot);
+        geo.translate(x, h / 2, z);
+        geo.clearGroups();
         const lit = opt.lit ?? 0.05 + 0.11 * Math.min(1, h / 400) + rnd() * 0.07;
         const warm = opt.warm ?? 0.62 + rnd() * 0.25;
         const seed = rnd() * 100;
-        const rot = opt.rot || 0;
-        // 形体：超高层做四段退台（塔楼感），中高层三段，低层保持单体省面数
-        const tiers = h > 150
-          ? [[1, 0.50], [0.85, 0.30], [0.68, 0.14], [0.44, 0.06]]
-          : h > 90
-            ? [[1, 0.64], [0.83, 0.27], [0.60, 0.09]]
-            : [[1, 1]];
-        let ty = 0;
-        for (let ti = 0; ti < tiers.length; ti++) {
-          const tw = w * tiers[ti][0], td = d * tiers[ti][0], th = h * tiers[ti][1];
-          // 塔身平面：接近方形的超高层用两个交叉方盒近似八角形，摆脱「方柱」轮廓
-          const oct = ti === 0 && h > 130 && Math.abs(tw - td) < tw * 0.35;
-          const passes = oct ? [[1, 0], [0.74, Math.PI / 4]] : [[1, 0]];
-          for (const [k, extra] of passes) {
-            const geo = new BoxGeometry(tw * k, th, td * k);
-            geo.rotateY(rot + extra);
-            geo.translate(x, ty + th / 2, z);
-            geo.clearGroups();
-            stamp(geo, tw, h, td, lit, warm, seed, ti === tiers.length - 1 ? opt.crown ?? 0 : 0);
-            towerGeos.push(geo);
-          }
-          // 退台处的挑檐：天际线上多一层横向亮线，楼不再是光板
-          if (ti > 0) {
-            const cg = new BoxGeometry(tw * 1.1, 1.2, td * 1.1);
-            cg.rotateY(rot);
-            cg.translate(x, ty + 0.6, z);
-            cg.clearGroups();
-            stamp(cg, tw, h, td, lit, warm, seed, 0.92);
-            towerGeos.push(cg);
-          }
-          ty += th;
-        }
+        stamp(geo, w, h, d, lit, warm, seed, opt.crown ?? 0);
+        towerGeos.push(geo);
         if (opt.podium) {
           // 商业裙楼：塔楼底部更宽的一圈，带更亮的底层窗灯
           const pw = w * (1.32 + rnd() * 0.22), pd = d * (1.32 + rnd() * 0.22);
@@ -24275,6 +24251,17 @@
             g.translate(x + lx * c + lz * s, h / 2, z - lx * s + lz * c);
             target.push(g);
           }
+        }
+        // 街面店招：低层建筑朝江一侧挂一块发光灯箱，是「真城市」最直接的信号
+        if (opt.sign) {
+          const rot = opt.rot || 0, c = Math.cos(rot), s = Math.sin(rot);
+          const sw = w * (0.6 + rnd() * 0.3), sh = 2.2 + rnd() * 2.2;
+          const lz = d / 2 + 0.35;
+          const sg = new BoxGeometry(sw, sh, 0.7);
+          sg.clearGroups();
+          sg.rotateY(rot);
+          sg.translate(x + lz * s, 4.2 + rnd() * 2.4, z + lz * c);
+          (rnd() < 0.7 ? shopWarm : shopCool).push(sg);
         }
       }
       var LANDS = {
@@ -24337,11 +24324,16 @@
           crown: rnd() < 0.22 ? 0.8 : 0
         });
       }
-      for (let i = 0; i < 26; i++) {
-        const x = -1150 + rnd() * 700;
-        const z = -478 - rnd() * 260;
-        const h = 12 + rnd() * 34;
-        pushBox(x, z, 26 + rnd() * 40, 26 + rnd() * 40, h, { rot: rnd() * 1.2, lit: 0.12, warm: 0.85 });
+      for (let i = 0; i < 150; i++) {
+        const x = -1420 + rnd() * 1080;
+        const z = -462 - rnd() * 320;
+        const h = 8 + Math.pow(rnd(), 1.5) * 36;
+        pushBox(x, z, 17 + rnd() * 30, 17 + rnd() * 30, h, {
+          rot: rnd() * 1.2,
+          lit: 0.20 + rnd() * 0.17,
+          warm: 0.60 + rnd() * 0.36,
+          sign: rnd() < 0.68
+        });
       }
       pushBox(LANDS.citic.x, LANDS.citic.z, 58, 58, 391, { lit: 0.15, crown: 0.4 });
       pushBox(-640, -760, 52, 52, 309, { lit: 0.13, crown: 0.3 });
@@ -24349,6 +24341,13 @@
       var towerMesh = new Mesh(towerGeo, towerMaterial());
       towerMesh.frustumCulled = false;
       scene.add(towerMesh);
+      // 沿街店招灯箱：独立发光体，不受楼体窗格着色器影响，远处也能一眼看出是招牌
+      for (const [geos, color] of [[shopWarm, 16767392], [shopCool, 13625599]]) {
+        if (!geos.length) continue;
+        const sm = new Mesh(mergeGeometries(geos, false), new MeshBasicMaterial({ color, fog: true }));
+        sm.frustumCulled = false;
+        scene.add(sm);
+      }
       for (const [geos, color, op] of [[accentCool, 10407935, 0.5], [accentWarm, 16765858, 0.42]]) {
         if (!geos.length) continue;
         const g = mergeGeometries(geos, false);
