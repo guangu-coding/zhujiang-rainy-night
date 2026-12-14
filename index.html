@@ -261,6 +261,7 @@
     <button id="btnSound" title="环境音">♪</button>
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
+    <button id="btnRain" title="收雨">◌</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
@@ -283,6 +284,7 @@
     <span class="sep"></span>
     <button id="btnCine" class="act">电影漫游</button>
     <button id="btnOne">一镜到底</button>
+    <button id="btnTL">延时</button>
     <button id="btnShow" class="show">灯光秀</button>
   </nav>
 </div>
@@ -26100,6 +26102,10 @@
           playOneTake();
           return;
         }
+        if (b.id === "btnTL") {
+          playTimelapse();
+          return;
+        }
         if (oneTake) stopOneTake();
         if (cine) stopCine(false);
         if (FP.on) exitFP(false);
@@ -26501,6 +26507,128 @@
         }
       }
       document.getElementById("btnOne").addEventListener("click", playOneTake);
+      // ---- 延时摄影：时间被压扁，车流和天色一起狂奔 ----
+      var tl = null;
+      var carBoost = 1;
+      var trailLen = 1;
+      function playTimelapse() {
+        if (tl) return;
+        tl = { t: 0, dur: 9, d0: duskK };
+        toast("延时摄影 · 9 秒");
+      }
+      function updateTimelapse(dt) {
+        if (!tl) {
+          carBoost += (1 - carBoost) * (1 - Math.exp(-dt * 3));
+          trailLen += (1 - trailLen) * (1 - Math.exp(-dt * 3));
+          return;
+        }
+        tl.t += dt;
+        const k = Math.min(1, tl.t / tl.dur);
+        const env = Math.sin(Math.min(1, k) * Math.PI);
+        carBoost = 1 + 26 * env;
+        trailLen = 1 + 1.7 * env;
+        const dk = tl.d0 * (1 - env) + 0.9 * env;
+        applyWeather(Math.max(0, Math.min(1, dk)));
+        if (k >= 1) {
+          tl = null;
+          applyWeather(weather === "dusk" ? 1 : 0);
+        }
+      }
+      // ---- 收雨：雨停、涟漪散完、雾慢慢散开 ----
+      var rainStop = null;
+      function stopRainNow() {
+        if (rainStop || rainLevel < 0.02) return;
+        rainStop = { t: 0, dur: 4.6, from: rainLevel };
+        toast("雨在收");
+      }
+      function updateRainStop(dt) {
+        if (!rainStop) return;
+        rainStop.t += dt;
+        const k = Math.min(1, rainStop.t / rainStop.dur);
+        const e = k * k * (3 - 2 * k);
+        setRainLevel(rainStop.from * (1 - e));
+        if (fogDensU) {
+          const base = FOG_DENSITY + (DUSK_DENSITY - FOG_DENSITY) * duskK;
+          for (const u of fogDensU) u.value = base * (1 - 0.42 * e);
+        }
+        if (k >= 1) {
+          rainStop = null;
+          applyWeather(duskK);
+        }
+      }
+      document.getElementById("btnRain").addEventListener("click", stopRainNow);
+      // ---- 城市声景：远处车流、江风、偶尔一声船笛 ----
+      var cityGain = null, windGain = null, cityBuilt = false, hornAt = 0;
+      function ensureCityAudio() {
+        if (cityBuilt || !audioCtx || !noiseBuf) return;
+        cityBuilt = true;
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuf;
+        src.loop = true;
+        const bp = audioCtx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 330;
+        bp.Q.value = 0.65;
+        cityGain = audioCtx.createGain();
+        cityGain.gain.value = 0;
+        src.connect(bp);
+        bp.connect(cityGain);
+        cityGain.connect(audioCtx.destination);
+        src.start();
+        const ws = audioCtx.createBufferSource();
+        ws.buffer = noiseBuf;
+        ws.loop = true;
+        const lp = audioCtx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 400;
+        windGain = audioCtx.createGain();
+        windGain.gain.value = 0;
+        ws.connect(lp);
+        lp.connect(windGain);
+        windGain.connect(audioCtx.destination);
+        ws.start();
+      }
+      function playHorn() {
+        if (!audioCtx || !audioOn) return;
+        const t0 = audioCtx.currentTime + 0.1;
+        const g = audioCtx.createGain();
+        g.gain.value = 0;
+        g.connect(audioCtx.destination);
+        const lp = audioCtx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 700;
+        lp.connect(g);
+        const o1 = audioCtx.createOscillator();
+        o1.type = "sine";
+        o1.frequency.value = 108;
+        const o2 = audioCtx.createOscillator();
+        o2.type = "sine";
+        o2.frequency.value = 163;
+        o1.connect(lp);
+        o2.connect(lp);
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(0.05, t0 + 0.9);
+        g.gain.linearRampToValueAtTime(0.032, t0 + 2.4);
+        g.gain.linearRampToValueAtTime(0, t0 + 3.6);
+        o1.start(t0);
+        o2.start(t0);
+        o1.stop(t0 + 3.8);
+        o2.stop(t0 + 3.8);
+      }
+      function updateCityAudio(dt, t) {
+        if (audioCtx && !cityBuilt) ensureCityAudio();
+        if (!cityGain) return;
+        const gate = audioOn ? 1 : 0;
+        const hv = MathUtils.smoothstep(camera.position.y, 2, 90);
+        const cw = 0.07 * (1 - 0.55 * hv) * gate;
+        const ww2 = 0.055 * (0.45 + hv) * gate;
+        cityGain.gain.value += (cw - cityGain.gain.value) * Math.min(1, dt * 1.5);
+        windGain.gain.value += (ww2 - windGain.gain.value) * Math.min(1, dt * 1.2);
+        if (gate && t > hornAt) {
+          hornAt = t + 20 + Math.random() * 26;
+          playHorn();
+        }
+      }
       var showK = 0;
       var showT = 0;
       var gztT = 0;
@@ -26695,6 +26823,9 @@
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
         updateMusic(dt);
+        updateTimelapse(dt);
+        updateRainStop(dt);
+        updateCityAudio(dt, t);
         waterMat.uniforms.uTime.value = t;
         groundMat.uniforms.uTime.value = t;
         sky.material.uniforms.uTime.value = t;
@@ -26724,12 +26855,17 @@
           const on = Math.sin(t * 2.6) > 0.35;
           beaconMesh.material.color.setHex(on ? 16722731 : 3344135);
         }
+        const cdt = dt * carBoost;
         for (const c of bridge.userData.cars) {
-          c.position.z += c.userData.speed * dt;
+          c.position.z += c.userData.speed * cdt;
           if (c.position.z > 160) c.position.z = -780;
           if (c.position.z < -780) c.position.z = 160;
           const tr = c.userData.trail;
-          if (tr) tr.position.z = c.position.z - 13 * tr.userData.s;
+          if (tr) {
+            const sg = tr.scale;
+            sg.z = tr.userData.s * trailLen;
+            tr.position.z = c.position.z - 13 * trailLen * tr.userData.s;
+          }
         }
         for (const b of boats) {
           b.position.x += b.userData.speed * dt;
