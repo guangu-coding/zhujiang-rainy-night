@@ -283,7 +283,6 @@
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
     <button id="btnText" title="楼体投字">字</button>
-    <button id="btnMirror" title="双重时空：江里是另一个时刻">◑</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
@@ -26498,13 +26497,6 @@
       txtInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") applyText();
       });
-      // ---- 双重时空：江里的倒影跑另一个时刻 ----
-      var mirrorOn = false;
-      document.getElementById("btnMirror").addEventListener("click", () => {
-        mirrorOn = !mirrorOn;
-        document.getElementById("btnMirror").classList.toggle("on", mirrorOn);
-        toast(mirrorOn ? "江里是另一个时刻" : "倒影已同步");
-      });
       var showOn = false;
       var showK = 0;
       var showT = 0;
@@ -26681,24 +26673,7 @@
         const prevTarget = renderer.getRenderTarget();
         renderer.setRenderTarget(reflRT);
         renderer.clear();
-        // 双重时空：渲染倒影时把天色切到另一个时刻，水里和岸上不是同一个时间
-        let savedSky = 0;
-        let savedTw = null;
-        if (mirrorOn) {
-          const rd = 1 - duskK;
-          savedSky = sky.material.uniforms.uDusk.value;
-          sky.material.uniforms.uDusk.value = rd;
-          savedTw = [];
-          for (const m of towerMats) {
-            savedTw.push(m.uniforms.uDusk.value);
-            m.uniforms.uDusk.value = rd;
-          }
-        }
         renderer.render(scene, reflectCam);
-        if (savedTw) {
-          sky.material.uniforms.uDusk.value = savedSky;
-          for (let i = 0; i < towerMats.length; i++) towerMats[i].uniforms.uDusk.value = savedTw[i];
-        }
         renderer.setRenderTarget(prevTarget);
         water.visible = true;
         ground.visible = true;
