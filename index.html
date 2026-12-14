@@ -262,7 +262,7 @@
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
-    <button id="btnIll" title="透视错觉">◫</button>
+    <button id="btnIll" title="透视运镜">◫</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
   <div class="wxctl" id="wxctl">
@@ -26252,17 +26252,6 @@
       float drops = lensDrops(vUv, warp) * uWet;
       vec3 c = texture2D(tDiffuse, clamp(vUv + warp * uWet, 0.002, 0.998)).rgb;
 
-      // \u900F\u89C6\u9519\u89C9\uFF1A\u753B\u9762\u6309\u6C34\u5E73\u6761\u5E26\u9519\u4F4D\uFF0C\u8D8A\u9760\u753B\u9762\u4E0A\u4E0B\u7F18\u504F\u79FB\u8D8A\u5927
-      // \u8F6C\u52A8\u89C6\u89D2\u65F6\u9519\u4F4D\u52A0\u5267\uFF0C\u5B8C\u5168\u505C\u4E0B\u65F6\u56DE\u5230\u5F88\u5F31\u7684\u57FA\u7840\u503C\uFF0C\u4E0D\u5E72\u6270\u9759\u6001\u8D4F\u56FE
-      if (uIll > 0.001) {
-        float amp = uIll * (0.010 + 0.062 * clamp(uYawV * 2.4, 0.0, 1.0));
-        float band = floor(vUv.y * 30.0);
-        float ph = band * 0.6180;
-        float dx = (sin(ph) * 0.66 + sin(ph * 2.3 + 1.7) * 0.34) * amp;
-        dx *= 0.30 + abs(vUv.y - 0.5) * 1.45;
-        c = texture2D(tDiffuse, clamp(vec2(vUv.x + dx, vUv.y), 0.002, 0.998)).rgb;
-      }
-
       // \u6C34\u73E0\u8FB9\u7F18\u7684\u4E00\u70B9\u70B9\u53CD\u5149
       c += drops * 0.012;
 
@@ -26287,14 +26276,44 @@
       });
       composer.addPass(gradePass);
       composer.addPass(new OutputPass());
-      // ---- 透视错觉：画面横向条带错位，转视角时加剧 ----
-      var illOn = false, lastCamYaw = camera.rotation.y;
-      document.getElementById("btnIll").addEventListener("click", () => {
-        illOn = !illOn;
-        gradePass.uniforms.uIll.value = illOn ? 1 : 0;
-        document.getElementById("btnIll").classList.toggle("on", illOn);
-        toast(illOn ? "透视错觉：转动视角试试" : "透视错觉已关闭");
-      });
+      // ---- 透视运镜：Dolly Zoom（推拉镜头 + 反向变焦，主体大小不变、背景急剧伸缩）----
+      var dollyBusy = false;
+      function startDolly() {
+        if (dollyBusy || FP.on) return;
+        if (camera.fov < 5) return;
+        dollyBusy = true;
+        tween = null;
+        if (cine) stopCine(false);
+        const b = rig.bearing * Math.PI / 180;
+        const cp = Math.cos(rig.pitch), sp = Math.sin(rig.pitch);
+        const fwd = V3(Math.sin(b) * cp, sp, -Math.cos(b) * cp);
+        const p0 = rig.pos.clone();
+        const f0 = rig.fov;
+        const D0 = 300, travel = 96;
+        const D1 = Math.max(D0 - travel, 20);
+        const f1 = 2 * Math.atan(Math.tan(f0 * Math.PI / 360) * (D0 / D1)) * 180 / Math.PI;
+        const durIn = 1500, durOut = 950;
+        const t0 = performance.now();
+        const stepIn = () => {
+          const k = Math.min(1, (performance.now() - t0) / durIn);
+          const e = k * k * (3 - 2 * k);
+          rig.pos.copy(p0).addScaledVector(fwd, travel * e);
+          rig.fov = f0 + (f1 - f0) * e;
+          if (k < 1) { requestAnimationFrame(stepIn); return; }
+          const t1 = performance.now();
+          const stepOut = () => {
+            const k2 = Math.min(1, (performance.now() - t1) / durOut);
+            const e2 = k2 * k2 * (3 - 2 * k2);
+            rig.pos.copy(p0).addScaledVector(fwd, travel * (1 - e2));
+            rig.fov = f0 + (f1 - f0) * (1 - e2);
+            if (k2 < 1) requestAnimationFrame(stepOut);
+            else dollyBusy = false;
+          };
+          requestAnimationFrame(stepOut);
+        };
+        requestAnimationFrame(stepIn);
+      }
+      document.getElementById("btnIll").addEventListener("click", startDolly);
       var audioCtx = null;
       var rainGain = null;
       var patterGain = null;
@@ -26848,15 +26867,6 @@
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
         updateMusic(dt);
-        // 透视错觉：用相机方位角变化速度驱动条带错位强度
-        {
-          const cy = camera.rotation.y;
-          let dy = Math.abs(cy - lastCamYaw);
-          if (dy > Math.PI) dy = Math.PI * 2 - dy;
-          lastCamYaw = cy;
-          const yv = Math.min((dy / Math.max(dt, 0.001)) * 0.14, 1);
-          gradePass.uniforms.uYawV.value += (yv - gradePass.uniforms.uYawV.value) * 0.25;
-        }
         updateTimelapse(dt);
         updateCityAudio(dt, t);
         waterMat.uniforms.uTime.value = t;
