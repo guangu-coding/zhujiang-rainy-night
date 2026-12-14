@@ -186,6 +186,24 @@
   }
   body.wx .wxcap{ opacity:1; transform:translateX(-50%); }
 
+  .growcap{
+    position:fixed; left:50%; bottom:calc(11.5vh + 26px); z-index:26; pointer-events:none;
+    transform:translateX(-50%) translateY(10px);
+    display:flex; align-items:baseline; gap:16px;
+    opacity:0; transition: opacity .7s ease, transform .7s ease;
+  }
+  body.grow .growcap{ opacity:1; transform:translateX(-50%); }
+  .growcap b{
+    font-family:"Songti SC","Noto Serif SC",Georgia,serif;
+    font-weight:400; font-size:30px; letter-spacing:.14em;
+    color:rgba(255,255,255,.94); text-shadow:0 2px 24px rgba(0,0,0,.95);
+    font-variant-numeric:tabular-nums;
+  }
+  .growcap span{
+    font-size:10px; letter-spacing:.42em; padding-left:.42em;
+    color:rgba(233,240,247,.52); text-shadow:0 2px 18px rgba(0,0,0,.9);
+  }
+
   .cineui{
     position:fixed; right:26px; bottom:calc(11.5vh + 20px); z-index:26;
     display:flex; align-items:center; gap:12px;
@@ -233,6 +251,11 @@
   .dock button.act:hover{ background:rgba(255,190,120,.10); }
   .dock button.act.on{ background:rgba(255,190,120,.16); color:#fff; }
   .dock button.act.on::after{ background:#ffc27a; }
+  .dock button.show{ color:#bfe6ff; }
+  .dock button.show::before{
+    content:"✦"; font-size:8px; margin-right:7px; opacity:.8; vertical-align:1px;
+  }
+  .dock button.show.on{ background:rgba(120,200,255,.16); color:#fff; }
 
   @media (max-width: 720px){
     .dock{ bottom:14px; gap:2px; padding:4px; }
@@ -277,11 +300,13 @@
     <span class="sep"></span>
     <button id="btnCine" class="act">电影漫游</button>
     <button id="btnGrow">城市生长</button>
+    <button id="btnShow" class="show">灯光秀</button>
   </nav>
 </div>
 
 <div class="cinecap" id="cinecap">珠 江 · 夜 航</div>
 <div class="wxcap" id="wxcap">将 黑 未 黑</div>
+<div class="growcap" id="growcap"><b id="growYear">1990</b><span id="growPhase">农 田 与 渔 村</span></div>
 <div class="cineui">
   <button id="btnCineExit">退出漫游</button>
   <span class="esc">ESC</span>
@@ -24052,7 +24077,8 @@
   varying float vCrown;
   varying float vY0;
   void main(){
-    float dl = fract(aParam.z * 0.317) * 0.75;
+    // \u5E74\u4EE3\u751F\u957F\uFF1A\u77EE\u697C\u5148\u957F\uFF08\u626C\u57CE\u65E7\u5E97\u3001\u6CBF\u6C5F\u4F4F\u5B85\uFF09\uFF0C\u6469\u5929\u697C\u6700\u540E\u843D\u6210\uFF1B\u53E0\u4E00\u70B9\u968F\u673A\u9519\u5CF0\u907F\u514D\u6574\u5C42\u9F50\u52A8
+    float dl = clamp(aSize.y / 320.0, 0.0, 1.0) * 0.50 + fract(aParam.z * 0.317) * 0.13;
     float kk = clamp((uGrow - dl) / 0.45, 0.0, 1.0);
     kk = kk * kk * (3.0 - 2.0 * kk);
     vec3 pos = position;
@@ -24068,7 +24094,7 @@
       var TOWER_FRAG = `
   ${GLSL_COMMON}
   uniform vec3 uWall, uWarmC, uCoolC, uFogColor, uMist;
-  uniform float uFogDensity, uPix, uDusk;
+  uniform float uFogDensity, uPix, uDusk, uShow, uShowT;
   varying vec3 vW, vN, vSize, vParam;
   varying float vCrown;
   varying float vY0;
@@ -24125,6 +24151,15 @@
     // \u9EC4\u660F\u7684\u7A97\u706F\u662F\u767D\u70BD/\u6696\u9EC4\u7684\uFF0C\u4E0D\u662F\u51B7\u767D LED\uFF1A\u6574\u4F53\u5F80\u7425\u73C0\u538B\u4E00\u70B9\uFF0C\u4EAE\u5EA6\u4E5F\u6536\u4E00\u6863
     emit *= winTint;
 
+    // \u706F\u5149\u79C0\uFF1A\u6574\u7247\u697C\u6D77\u540C\u6B65\u547C\u5438\uFF0C\u989C\u8272\u6CBF\u6C5F\u9762\u65B9\u5411\u6D41\u52A8
+    if (uShow > 0.001) {
+      vec3 sc = 0.5 + 0.5 * cos(6.28318 * (vec3(0.0, 0.33, 0.67) + (vW.x * 0.00022 + vW.z * 0.00015 - uShowT * 0.055)));
+      float wave = 0.55 + 0.45 * sin(uShowT * 1.5 - (vW.x * 0.004 + vW.z * 0.003));
+      vec3 showEmit = sc * (0.10 + 0.85 * mask) * (0.40 + 0.70 * wave);
+      emit = mix(emit, emit * 0.35 + showEmit, uShow);
+      wall = mix(wall, wall * 0.78 + sc * 0.035, uShow);
+    }
+
     // \u697C\u5E95\u5927\u5802 / \u6CBF\u8857\u5546\u94FA\u7684\u6696\u5149\uFF0C\u628A\u697C\u7FA4\u300C\u9489\u300D\u5728\u5730\u9762\u4E0A
     float base = smoothstep(7.0, 0.0, vY0);
     emit += uWarmC * base * 0.24 * (0.45 + 0.55 * hash21(vec2(id.x * 0.37, seed)));
@@ -24170,7 +24205,9 @@
             uFogDensity: { value: FOG_DENSITY },
             uDusk: { value: 0 },
             uPix: { value: 1e-3 },
-            uGrow: { value: 1.25 }
+            uGrow: { value: 1.25 },
+            uShow: { value: 0 },
+            uShowT: { value: 0 }
           },
           vertexShader: TOWER_VERT,
           fragmentShader: TOWER_FRAG
@@ -24496,7 +24533,7 @@
         let f = idx - Math.floor(idx);
         f = MathUtils.smoothstep(f, 0.6, 1);
         _gztNow.copy(GZT_PAL[i0]).lerp(GZT_PAL[i1], f);
-        _gztNow.multiplyScalar(1 + 0.42 * duskK);
+        _gztNow.multiplyScalar(1 + 0.42 * duskK + 0.62 * showK);
         _gztAlt.copy(_gztNow).lerp(_white, 0.22);
         lat.uniforms.uC1.value.copy(_gztNow);
         lat.uniforms.uC2.value.copy(_gztAlt);
@@ -26025,7 +26062,9 @@
       var dock = document.getElementById("dock");
       function setActive(key) {
         activeKey = key;
-        dock.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.preset === key));
+        dock.querySelectorAll("button").forEach((b) => {
+          b.classList.toggle("on", b.id === "btnShow" ? showOn : b.dataset.preset === key);
+        });
       }
       dock.addEventListener("click", (e) => {
         const b = e.target.closest("button");
@@ -26042,6 +26081,10 @@
         }
         if (b.id === "btnGrow") {
           playGrow();
+          return;
+        }
+        if (b.id === "btnShow") {
+          toggleShow();
           return;
         }
         if (cine) stopCine(false);
@@ -26342,35 +26385,96 @@
       });
       var growK = 1.25;
       var GROW_END = 1.25;
+      // 年代字幕：农田渔村、沿江起步、塔与桥、亚运、天际线、湾区
+      var GROW_PHASES = [
+        [1990, "农 田 与 渔 村"],
+        [1997, "沿 江 起 步"],
+        [2004, "塔 与 桥"],
+        [2010, "亚 运 之 后"],
+        [2016, "天 际 线 成 形"],
+        [2021, "湾 区 之 上"]
+      ];
+      var growYearEl = document.getElementById("growYear");
+      var growPhaseEl = document.getElementById("growPhase");
+      var growHideTimer = 0;
+      function setGrowYear(y) {
+        growYearEl.textContent = String(y);
+        let ph = GROW_PHASES[0][1];
+        for (const p of GROW_PHASES) if (y >= p[0]) ph = p[1];
+        growPhaseEl.textContent = ph;
+      }
+      function showGrowCap(on) {
+        clearTimeout(growHideTimer);
+        document.body.classList.toggle("grow", on);
+      }
       function setGrow(v) {
         growK = v;
         for (const m of towerMats) {
           if (m.uniforms && m.uniforms.uGrow) m.uniforms.uGrow.value = v;
+        }
+        // 广州塔是独立模型：让它压在「塔与桥」那几年长起来，不然 1990 年就杵在那儿
+        if (typeof gztGroup !== "undefined" && gztGroup) {
+          const gt = MathUtils.clamp((v - 0.64) / 0.34, 0, 1);
+          gztGroup.scale.y = Math.max(0.001, gt * gt * (3 - 2 * gt));
         }
       }
       var growToken = 0;
       function finishGrow() {
         growToken++;
         if (growK < GROW_END) setGrow(GROW_END);
+        showGrowCap(false);
       }
       function playGrow() {
-        // 先升到高空俯视机位，再从地面把楼群升起来
+        // 先升到高空俯视机位，再从地里把城市按年代长出来
         if (cine) stopCine(false);
         if (FP.on) exitFP(false);
         goTo("overview", 2800);
         setActive("overview");
         const my = ++growToken;
         setGrow(0);
+        setGrowYear(1990);
+        showGrowCap(true);
         const t0 = performance.now() + 400;
-        const dur = 4400;
+        const dur = 7200;
+        let lastYear = -1;
         const step = () => {
           if (my !== growToken) return;
           const k = Math.max(0, Math.min(1, (performance.now() - t0) / dur));
-          const e = 1 - Math.pow(1 - k, 5);
+          const e = k * k * (3 - 2 * k);
           setGrow(e * GROW_END);
-          if (k < 1) requestAnimationFrame(step);
+          const yr = 1990 + Math.round(e * 35);
+          if (yr !== lastYear) {
+            lastYear = yr;
+            setGrowYear(yr);
+          }
+          if (k < 1) {
+            requestAnimationFrame(step);
+          } else {
+            growHideTimer = setTimeout(() => {
+              if (my === growToken) showGrowCap(false);
+            }, 2400);
+          }
         };
         requestAnimationFrame(step);
+      }
+      var showOn = false;
+      var showK = 0;
+      var showT = 0;
+      var gztT = 0;
+      function toggleShow() {
+        showOn = !showOn;
+        const b = document.getElementById("btnShow");
+        if (b) b.classList.toggle("on", showOn);
+        toast(showOn ? "灯光秀 · 开" : "灯光秀 · 关");
+      }
+      function updateShow(dt) {
+        showK += ((showOn ? 1 : 0) - showK) * (1 - Math.exp(-dt * 2.2));
+        showT += dt * (0.7 + 1.5 * showK);
+        gztT += dt * (1 + 2.6 * showK);
+        for (const m of towerMats) {
+          m.uniforms.uShow.value = showK;
+          m.uniforms.uShowT.value = showT;
+        }
       }
       function toast(msg) {
         const d = document.createElement("div");
@@ -26542,12 +26646,13 @@
         updateCamera(dt);
         const pix = 2 * Math.tan(camera.fov * Math.PI / 360) / (window.innerHeight * renderer.getPixelRatio());
         for (const m of towerMats) m.uniforms.uPix.value = pix;
+        updateShow(dt);
         waterMat.uniforms.uTime.value = t;
         groundMat.uniforms.uTime.value = t;
         sky.material.uniforms.uTime.value = t;
         if (gztGroup.userData.lattice) gztGroup.userData.lattice.uniforms.uTime.value = t;
         if (gztGroup.userData.core) gztGroup.userData.core.uniforms.uTime.value = t;
-        updateGztColor(t);
+        updateGztColor(gztT);
         gradePass.uniforms.uTime.value = t;
         const stripFade = 1 - MathUtils.smoothstep(camera.position.y, 168, 330);
         const stripK = 1 + 0.55 * duskK;
@@ -26558,7 +26663,7 @@
         const wantCine = cine ? 1 : 0;
         const gu = gradePass.uniforms.uCine;
         gu.value += (wantCine - gu.value) * (1 - Math.exp(-dt * 2.2));
-        bloom.strength = 0.42 - 0.18 * duskK + 0.1 * gu.value;
+        bloom.strength = 0.42 - 0.18 * duskK + 0.1 * gu.value + 0.12 * showK;
         gradePass.uniforms.uWet.value += (curRainE - gradePass.uniforms.uWet.value) * (1 - Math.exp(-dt * 1.6));
         if (FP.on && umbrella) umbrella.visible = curRainE > 0.02;
         for (const r of rainLayers) {
