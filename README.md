@@ -6,7 +6,7 @@ Three.js 单文件 3D 城市夜景，可离线打开。
 
 
 
-\- 在线预览：https://你的用户名.github.io/zhujiang-rainy-night/
+\- 在线预览：https://guangu-coding.github.io/zhujiang-rainy-night/
 
 \- 雨夜 ⇄ 黄昏 双天气切换（电影感运镜转场）
 

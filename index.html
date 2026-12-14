@@ -253,6 +253,9 @@
   <div class="brand">珠 江 新 城<span>LIEDE BRIDGE · RAINY NIGHT</span></div>
   <div class="tools">
     <button id="btnSound" title="环境音">♪</button>
+    <button id="btnBgm" title="背景音乐">♫</button>
+    <button id="btnShot" title="拍照">◉</button>
+    <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
   <div class="wxctl" id="wxctl">
@@ -264,7 +267,7 @@
     <input id="rainRange" type="range" min="0" max="100" value="55" step="1" aria-label="雨量">
     <span class="rv" id="rainVal">55</span>
   </div>
-  <div class="hint" id="hint">拖动环视 · 滚轮变焦 · WASD 行走 · 双击复位</div>
+  <div class="hint" id="hint">拖动环视 · 滚轮变焦 · 双击复位</div>
   <nav class="dock" id="dock">
     <button data-preset="overview" class="on">全景总览</button>
     <button data-preset="gzt">广州塔</button>
@@ -273,7 +276,7 @@
     <button data-preset="street">江畔步道</button>
     <span class="sep"></span>
     <button id="btnCine" class="act">电影漫游</button>
-    <button id="btnFP">第一人称</button>
+    <button id="btnGrow">城市生长</button>
   </nav>
 </div>
 
@@ -23720,7 +23723,7 @@
                mix(hash21(i + vec2(0.0,1.0)), hash21(i + vec2(1.0,1.0)), f.x), f.y);
   }
 `;
-      var renderer = new WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+      var renderer = new WebGLRenderer({ antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.toneMapping = ACESFilmicToneMapping;
@@ -23980,12 +23983,62 @@
       );
       bankWall.position.set(0, 0.6, -4.4);
       scene.add(bankWall);
-      var landMat = surfaceMaterial({ mode: 1, deep: 527378, strength: 0.1, ripple: 0.3 });
-      landMat.uniforms.uStone.value = new Color(790808);
+      var landMat = surfaceMaterial({ mode: 1, deep: 1054240, strength: 0.26, ripple: 0.3 });
+      landMat.uniforms.uStone.value = new Color(1975856);
       var northLand = new Mesh(new PlaneGeometry(6e3, 3e3), landMat);
       northLand.rotation.x = -Math.PI / 2;
       northLand.position.set(-300, 1.6, -1950);
       scene.add(northLand);
+      var northWall = new Mesh(
+        new BoxGeometry(6e3, 1.7, 1.8),
+        new MeshStandardMaterial({ color: 1183769, roughness: 0.85 })
+      );
+      northWall.position.set(-300, 0.85, -449.5);
+      scene.add(northWall);
+      {
+        // 北岸路网：高空俯视时城市需要"街道"，否则只是一片黑
+        const rc = document.createElement("canvas");
+        rc.width = 1024;
+        rc.height = 1024;
+        const rg2 = rc.getContext("2d");
+        rg2.clearRect(0, 0, 1024, 1024);
+        const lines = [];
+        for (let i = 0; i < 9; i++) {
+          const x = 46 + i * 116 + (i % 2) * 14;
+          lines.push([x, 0, x, 1024]);
+        }
+        for (let j = 0; j < 8; j++) {
+          const y = 54 + j * 132;
+          lines.push([0, y, 1024, y]);
+        }
+        rg2.lineCap = "round";
+        rg2.strokeStyle = "rgba(116,146,186,0.09)";
+        rg2.lineWidth = 24;
+        for (const l of lines) { rg2.beginPath(); rg2.moveTo(l[0], l[1]); rg2.lineTo(l[2], l[3]); rg2.stroke(); }
+        rg2.strokeStyle = "rgba(54,62,76,0.52)";
+        rg2.lineWidth = 11;
+        for (const l of lines) { rg2.beginPath(); rg2.moveTo(l[0], l[1]); rg2.lineTo(l[2], l[3]); rg2.stroke(); }
+        rg2.fillStyle = "rgba(255,211,148,0.85)";
+        for (const l of lines) {
+          const len = Math.hypot(l[2] - l[0], l[3] - l[1]);
+          const n = Math.max(2, Math.floor(len / 27));
+          for (let k = 0; k <= n; k++) {
+            const t = k / n;
+            rg2.beginPath();
+            rg2.arc(l[0] + (l[2] - l[0]) * t, l[1] + (l[3] - l[1]) * t, 2.1, 0, 6.283);
+            rg2.fill();
+          }
+        }
+        const rtex = new CanvasTexture(rc);
+        rtex.colorSpace = SRGBColorSpace;
+        const roadNet = new Mesh(
+          new PlaneGeometry(2400, 1620),
+          new MeshBasicMaterial({ map: rtex, transparent: true, opacity: 0.9, depthWrite: false, fog: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+        );
+        roadNet.rotation.x = -Math.PI / 2;
+        roadNet.position.set(-700, 1.78, -1265);
+        scene.add(roadNet);
+      }
       var southLand = new Mesh(new PlaneGeometry(6e3, 3e3), landMat);
       southLand.rotation.x = -Math.PI / 2;
       southLand.position.set(0, 1, 1600);
@@ -23994,11 +24047,19 @@
   attribute vec3 aSize;
   attribute vec3 aParam;
   attribute float aCrown;
+  uniform float uGrow;
   varying vec3 vW, vN, vSize, vParam;
   varying float vCrown;
+  varying float vY0;
   void main(){
-    vec4 wp = modelMatrix * vec4(position, 1.0);
+    float dl = fract(aParam.z * 0.317) * 0.75;
+    float kk = clamp((uGrow - dl) / 0.45, 0.0, 1.0);
+    kk = kk * kk * (3.0 - 2.0 * kk);
+    vec3 pos = position;
+    pos.y -= (1.0 - kk) * (aSize.y + 4.0);
+    vec4 wp = modelMatrix * vec4(pos, 1.0);
     vW = wp.xyz;
+    vY0 = position.y;
     vN = normalize(mat3(modelMatrix) * normal);
     vSize = aSize; vParam = aParam; vCrown = aCrown;
     gl_Position = projectionMatrix * viewMatrix * wp;
@@ -24010,10 +24071,11 @@
   uniform float uFogDensity, uPix, uDusk;
   varying vec3 vW, vN, vSize, vParam;
   varying float vCrown;
+  varying float vY0;
 
   void main(){
     float u = abs(vN.x) > 0.5 ? vW.z : vW.x;
-    float v = vW.y;
+    float v = vY0;
 
     float litP = vParam.x, warmR = vParam.y, seed = vParam.z;
 
@@ -24041,12 +24103,12 @@
     // \u6574\u5C42\u4EAE\u706F\uFF08\u5199\u5B57\u697C\u52A0\u73ED\u611F\uFF09\uFF1A\u6210\u6392\u4EAE\uFF0C\u800C\u4E0D\u662F\u6F2B\u5929\u4E0B\u661F\u661F
     float floorLit = step(0.86, hash21(vec2(id.y, seed) + 5.1));
 
-    vec3 wall = uWall * (0.85 + 0.4 * fract(vW.y / 55.0));
+    vec3 wall = uWall * (0.85 + 0.4 * fract(vY0 / 55.0));
     // \u697C\u5E95\u88AB\u8857\u706F\u4E0E\u8F66\u6D41\u6258\u8D77\uFF0C\u8D8A\u5F80\u4E0A\u8D8A\u6C89\u8FDB\u96E8\u96FE
-    wall *= 0.55 + 1.05 * exp(-vW.y / 130.0);
+    wall *= 0.55 + 1.05 * exp(-vY0 / 130.0);
     wall += uCoolC * 0.012;
     // \u9EC4\u660F\uFF1A\u5929\u5149\u53EA\u5728\u697C\u9876\u7559\u4E00\u70B9\u51B7\u84DD\uFF08\u8D8A\u5F80\u4E0A\u8D8A\u4EAE\uFF0C\u50CF\u88AB\u5929\u7A7A\u5305\u4F4F\uFF09\uFF0C\u697C\u8EAB\u4ECD\u662F\u6697\u7684
-    wall += uCoolC * uDusk * (0.006 + 0.026 * smoothstep(60.0, 340.0, vW.y));
+    wall += uCoolC * uDusk * (0.006 + 0.026 * smoothstep(60.0, 340.0, vY0));
     // \u5929\u9ED1\u4E86\uFF0C\u7A97\u706F\u624D\u662F\u4E3B\u89D2\uFF1A\u9EC4\u660F\u65F6\u7A97\u683C\u66F4\u4EAE\u3001\u66F4\u5BC6\uFF0C\u57CE\u5E02\u5148\u4EAE\u8D77\u6765
     wall *= 1.0 + 0.04 * uDusk;
     // \u9EC4\u660F\u7684\u7A97\u706F\u518D\u6574\u4F53\u538B\u4E00\u70B9\u4EAE\u5EA6\uFF0C\u907F\u514D\u548C\u5929\u7A7A\u62A2
@@ -24064,16 +24126,16 @@
     emit *= winTint;
 
     // \u697C\u5E95\u5927\u5802 / \u6CBF\u8857\u5546\u94FA\u7684\u6696\u5149\uFF0C\u628A\u697C\u7FA4\u300C\u9489\u300D\u5728\u5730\u9762\u4E0A
-    float base = smoothstep(7.0, 0.0, vW.y);
+    float base = smoothstep(7.0, 0.0, vY0);
     emit += uWarmC * base * 0.24 * (0.45 + 0.55 * hash21(vec2(id.x * 0.37, seed)));
 
-    float hN = clamp(vW.y / max(vSize.y, 1.0), 0.0, 1.0);
+    float hN = clamp(vY0 / max(vSize.y, 1.0), 0.0, 1.0);
     vec3 crownC = mix(uWarmC, uCoolC, step(0.55, hash21(vec2(seed, 7.1))));
     emit += crownC * vCrown * smoothstep(0.94, 1.0, hN) * 0.58;
 
     float d = distance(vW, cameraPosition);
     // \u8D8A\u8FDC\u7A97\u706F\u8D8A\u5F31\uFF1A\u8FDC\u666F\u53EA\u7559\u96FE\u91CC\u7684\u8F6E\u5ED3\uFF0C\u907F\u514D\u6574\u7247\u697C\u6D77\u7CCA\u6210\u767D\u566A
-    float att = mix(1.0, 0.20, smoothstep(280.0, 2300.0, d));
+    float att = mix(1.0, 0.32, smoothstep(280.0, 2300.0, d));
     emit *= att;
 
     vec3 col = wall + emit;
@@ -24107,7 +24169,8 @@
             uMist: { value: MIST_COLOR },
             uFogDensity: { value: FOG_DENSITY },
             uDusk: { value: 0 },
-            uPix: { value: 1e-3 }
+            uPix: { value: 1e-3 },
+            uGrow: { value: 1.25 }
           },
           vertexShader: TOWER_VERT,
           fragmentShader: TOWER_FRAG
@@ -24147,6 +24210,17 @@
         const seed = rnd() * 100;
         stamp(geo, w, h, d, lit, warm, seed, opt.crown ?? 0);
         towerGeos.push(geo);
+        if (opt.podium) {
+          // 商业裙楼：塔楼底部更宽的一圈，带更亮的底层窗灯
+          const pw = w * (1.32 + rnd() * 0.22), pd = d * (1.32 + rnd() * 0.22);
+          const ph = 9 + rnd() * 9;
+          const pg = new BoxGeometry(pw, ph, pd);
+          if (opt.rot) pg.rotateY(opt.rot);
+          pg.translate(x, ph / 2 + 1.2, z);
+          pg.clearGroups();
+          stamp(pg, pw, ph, pd, 0.32 + rnd() * 0.1, 0.94, rnd() * 100, 0);
+          towerGeos.push(pg);
+        }
         if (opt.strip && h > 90) {
           const rot = opt.rot || 0, c = Math.cos(rot), s = Math.sin(rot);
           const target = opt.strip > 1 ? accentWarm : accentCool;
@@ -24195,17 +24269,28 @@
         const h = 40 + Math.pow(rnd(), 2.2) * 180;
         pushBox(x, z, 40 + rnd() * 60, 40 + rnd() * 60, h, { rot: rnd() * 0.9, lit: 0.14 + rnd() * 0.1 });
       }
-      for (let i = 0; i < 22; i++) {
+      for (let i = 0; i < 32; i++) {
         const x = 260 + rnd() * 900;
         const z = -560 - rnd() * 950;
         const h = 70 + Math.pow(rnd(), 1.9) * 190;
-        pushBox(x, z, 36 + rnd() * 40, 36 + rnd() * 40, h, { rot: rnd() * 0.6 });
+        pushBox(x, z, 36 + rnd() * 40, 36 + rnd() * 40, h, {
+          rot: rnd() * 0.6,
+          lit: 0.16 + rnd() * 0.1,
+          podium: true,
+          crown: rnd() < 0.3 ? 0.9 : 0,
+          strip: rnd() < 0.25 ? 1 : 0
+        });
       }
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < 46; i++) {
         const x = -1e3 + rnd() * 1700;
         const z = 260 + rnd() * 900;
-        const h = 30 + Math.pow(rnd(), 1.7) * 110;
-        pushBox(x, z, 30 + rnd() * 50, 30 + rnd() * 50, h, { rot: rnd() * 0.8, lit: 0.18 + rnd() * 0.12 });
+        const h = 30 + Math.pow(rnd(), 1.7) * 120;
+        pushBox(x, z, 30 + rnd() * 50, 30 + rnd() * 50, h, {
+          rot: rnd() * 0.8,
+          lit: 0.20 + rnd() * 0.14,
+          podium: true,
+          crown: rnd() < 0.22 ? 0.8 : 0
+        });
       }
       for (let i = 0; i < 26; i++) {
         const x = -1150 + rnd() * 700;
@@ -24582,6 +24667,113 @@
         const deck = new Mesh(new BoxGeometry(26, 7, 720), deckMat);
         deck.position.set(0, 27, -330);
         bridge.add(deck);
+        {
+          // ——— 桥面系统：沥青铺装 + 车道标线 + 护栏 + 中央隔离带 ———
+          const roadCv = document.createElement("canvas");
+          roadCv.width = 512;
+          roadCv.height = 1024;
+          const rg = roadCv.getContext("2d");
+          const MW = 512 / 26, MH = 1024 / 60;
+          rg.fillStyle = "#202226";
+          rg.fillRect(0, 0, 512, 1024);
+          rg.fillStyle = "#2e3136";
+          rg.fillRect(0, 0, 1.9 * MW, 1024);
+          rg.fillRect(512 - 1.9 * MW, 0, 1.9 * MW, 1024);
+          rg.fillStyle = "rgba(228,232,236,0.9)";
+          for (const xm of [5.6, 9.2, 16.8, 20.4]) {
+            for (let ym = 0; ym < 60; ym += 15) {
+              rg.fillRect((xm - 0.075) * MW, ym * MH, 0.15 * MW, 6 * MH);
+            }
+          }
+          rg.fillStyle = "rgba(232,236,240,0.92)";
+          rg.fillRect(1.9 * MW - 0.08 * MW, 0, 0.16 * MW, 1024);
+          rg.fillRect(512 - 1.9 * MW - 0.08 * MW, 0, 0.16 * MW, 1024);
+          rg.fillStyle = "rgba(198,158,58,0.92)";
+          rg.fillRect(12.78 * MW, 0, 0.14 * MW, 1024);
+          rg.fillRect(13.08 * MW, 0, 0.14 * MW, 1024);
+          const roadTex = new CanvasTexture(roadCv);
+          roadTex.colorSpace = SRGBColorSpace;
+          roadTex.wrapS = roadTex.wrapT = RepeatWrapping;
+          roadTex.repeat.set(1, 12);
+          roadTex.anisotropy = 4;
+          const road = new Mesh(
+            new PlaneGeometry(26, 720),
+            new MeshBasicMaterial({ map: roadTex, fog: true })
+          );
+          road.rotation.x = -Math.PI / 2;
+          road.position.set(0, 30.52, -330);
+          bridge.add(road);
+
+          const railMat = new MeshStandardMaterial({ color: 0x30353d, roughness: 0.6, metalness: 0.55 });
+          const railGeo = [];
+          for (let z = 24; z >= -688; z -= 2.6) {
+            for (const sx of [-12.7, 12.7]) {
+              const g = new BoxGeometry(0.09, 1.15, 0.09);
+              g.translate(sx, 31.07, z);
+              railGeo.push(g);
+            }
+          }
+          for (const sy of [31.02, 31.6]) {
+            for (const sx of [-12.7, 12.7]) {
+              const g = new BoxGeometry(0.07, 0.07, 718);
+              g.translate(sx, sy, -330);
+              railGeo.push(g);
+            }
+          }
+          const railMesh = new Mesh(mergeGeometries(railGeo, false), railMat);
+          railMesh.frustumCulled = false;
+          bridge.add(railMesh);
+
+          const medMat = new MeshStandardMaterial({ color: 0x2a2e34, roughness: 0.92 });
+          const median = new Mesh(new BoxGeometry(0.9, 0.95, 720), medMat);
+          median.position.set(0, 30.97, -330);
+          bridge.add(median);
+          const hedgeMat = new MeshStandardMaterial({ color: 0x16301f, roughness: 0.95, emissive: 0x040c08 });
+          const hedge = new Mesh(new BoxGeometry(0.72, 0.34, 720), hedgeMat);
+          hedge.position.set(0, 31.6, -330);
+          bridge.add(hedge);
+        }
+        {
+          // 引桥结构：桥墩 + 桥腹加劲梁 + 桥面路灯，让桥从侧面看不再是空壳
+          const structMat = new MeshStandardMaterial({ color: 0x2c313a, roughness: 0.88, metalness: 0.12 });
+          const pierGeos = [], beamGeos = [], poleGeos = [], headGeos = [];
+          // 桥台：把桥面端头接住，避免悬空断头
+          for (const bz of [38, -698]) {
+            const ab = new BoxGeometry(30, 29.6, 18);
+            ab.translate(0, 14.8, bz);
+            pierGeos.push(ab);
+          }
+          for (const z of [18, -42, -486, -546, -606, -666]) {
+            for (const sx of [-8.5, 8.5]) {
+              const g = new CylinderGeometry(2.1, 2.7, 24, 10);
+              g.translate(sx, 12, z);
+              pierGeos.push(g);
+            }
+          }
+          for (let z = 22; z > -692; z -= 24) {
+            const g = new BoxGeometry(25, 0.5, 0.75);
+            g.translate(0, 23.2, z);
+            beamGeos.push(g);
+          }
+          for (let z = 20; z > -682; z -= 34) {
+            for (const sx of [-11.7, 11.7]) {
+              const g = new BoxGeometry(0.15, 3.6, 0.15);
+              g.translate(sx, 32.4, z);
+              poleGeos.push(g);
+              const hg = new SphereGeometry(0.3, 8, 6);
+              hg.translate(sx, 34.4, z);
+              headGeos.push(hg);
+            }
+          }
+          if (pierGeos.length) { const m = new Mesh(mergeGeometries(pierGeos, false), structMat); m.frustumCulled = false; bridge.add(m); }
+          if (beamGeos.length) { const m = new Mesh(mergeGeometries(beamGeos, false), structMat); m.frustumCulled = false; bridge.add(m); }
+          if (poleGeos.length) { const m = new Mesh(mergeGeometries(poleGeos, false), structMat); m.frustumCulled = false; bridge.add(m); }
+          if (headGeos.length) {
+            const m = new Mesh(mergeGeometries(headGeos, false), new MeshBasicMaterial({ color: 0xffd9a6, fog: true }));
+            m.frustumCulled = false;
+            bridge.add(m);
+          }
+        }
         const edgeMat = new MeshBasicMaterial({
           color: 16767144,
           transparent: true,
@@ -24651,6 +24843,21 @@
       }`
         });
         bridge.add(new Mesh(pylonGeo, pylonMat));
+        {
+          // 塔身横撑 + 塔顶航空障碍灯
+          const beamMat = new MeshStandardMaterial({ color: 0x3a4048, roughness: 0.8, metalness: 0.3 });
+          for (const yy of [62, 96]) {
+            const b = new Mesh(new BoxGeometry(46, 1.6, 4.2), beamMat);
+            b.position.set(0, yy, -296);
+            bridge.add(b);
+          }
+          const aviMat = new MeshBasicMaterial({ color: 0xff3b2a, fog: false });
+          for (const yy of [120, 133]) {
+            const s = new Mesh(new SphereGeometry(0.7, 8, 6), aviMat);
+            s.position.set(0, yy, -296);
+            bridge.add(s);
+          }
+        }
         const cablePts = [];
         for (let side = -1; side <= 1; side += 2) {
           for (let i = 0; i < 22; i++) {
@@ -24669,17 +24876,32 @@
           fog: true,
           blending: AdditiveBlending
         })));
-        const carGeo = new BoxGeometry(2.2, 1.2, 5);
-        const carMatWarm = new MeshBasicMaterial({ color: 16773584, fog: true });
-        const carMatRed = new MeshBasicMaterial({ color: 16730682, fog: true });
+        const carGeo = new BoxGeometry(2.0, 1.25, 4.6);
+        const carMatA = new MeshBasicMaterial({ color: 0xb9c3cd, fog: true });
+        const carMatB = new MeshBasicMaterial({ color: 0x7b848f, fog: true });
+        const tailMat = new MeshBasicMaterial({ color: 0xff3a2e, fog: true });
+        const headMat = new MeshBasicMaterial({ color: 0xfff0cf, fog: true });
+        const tailGeo = new BoxGeometry(1.9, 0.16, 0.1);
+        const headGeo = new BoxGeometry(1.8, 0.16, 0.1);
         const cars = [];
-        for (let i = 0; i < 16; i++) {
-          const m = new Mesh(carGeo, i % 2 ? carMatWarm : carMatRed);
-          m.position.set(i % 4 < 2 ? -7 : 7, 31, -700 + i * 55);
-          m.userData.speed = (i % 2 ? 1 : -1) * (16 + rnd() * 10);
-          m.userData.dir = i % 2 ? 1 : -1;
-          bridge.add(m);
-          cars.push(m);
+        for (let i = 0; i < 34; i++) {
+          const north = i % 2 === 0;
+          const lane = north ? (i % 4 === 0 ? -9 : -5.4) : (i % 4 === 1 ? 5.4 : 9);
+          const g = new Group();
+          const body = new Mesh(carGeo, i % 3 ? carMatA : carMatB);
+          g.add(body);
+          const tl = new Mesh(tailGeo, tailMat);
+          tl.position.set(0, 0.1, 2.34);
+          g.add(tl);
+          const hl = new Mesh(headGeo, headMat);
+          hl.position.set(0, 0.05, -2.34);
+          g.add(hl);
+          g.position.set(lane, 31.15, -690 + rnd() * 720);
+          g.userData.speed = (north ? -1 : 1) * (18 + rnd() * 14);
+          g.userData.dir = north ? -1 : 1;
+          g.rotation.y = north ? 0 : Math.PI;
+          bridge.add(g);
+          cars.push(g);
         }
         bridge.userData.cars = cars;
       }
@@ -24898,6 +25120,34 @@
       addPool(16, -3.2, 9, 0.3);
       addPool(gztPos.x, gztPos.z, 170, 0.42);
       {
+        // 江畔绿化：行道树 + 花坛，填补广场的空
+        const trunkMat = new MeshStandardMaterial({ color: 0x1b1613, roughness: 0.95, metalness: 0 });
+        const leafMat = new MeshStandardMaterial({ color: 0x14321e, roughness: 0.9, metalness: 0, emissive: 0x04120a });
+        const bedMat = new MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.95 });
+        const trunkG = [], leafG = [], bedG = [];
+        for (let x = -320; x <= 320; x += 22) {
+          const z = 5.2 + Math.sin(x * 0.043) * 0.8;
+          const hv = ((x * 7919) % 100 + 100) % 100 / 100;
+          const h = 4.4 + hv * 1.8;
+          const tg = new CylinderGeometry(0.15, 0.23, h * 0.45, 6);
+          tg.translate(x, 1.2 + h * 0.225, z);
+          trunkG.push(tg);
+          for (let k = 0; k < 3; k++) {
+            const cg = new ConeGeometry(1.45 - k * 0.34, 2.0, 7);
+            cg.translate(x, 1.2 + h * 0.45 + 0.75 + k * 0.92, z);
+            leafG.push(cg);
+          }
+          if (((x + 320) / 22) % 4 === 0) {
+            const bg = new BoxGeometry(3.2, 0.42, 1.6);
+            bg.translate(x + 1.5, 1.41, z + 1.4);
+            bedG.push(bg);
+          }
+        }
+        if (trunkG.length) { const m = new Mesh(mergeGeometries(trunkG, false), trunkMat); m.frustumCulled = false; scene.add(m); }
+        if (leafG.length) { const m = new Mesh(mergeGeometries(leafG, false), leafMat); m.frustumCulled = false; scene.add(m); }
+        if (bedG.length) { const m = new Mesh(mergeGeometries(bedG, false), bedMat); m.frustumCulled = false; scene.add(m); }
+      }
+      {
         const spr = (() => {
           const cv = document.createElement("canvas");
           cv.width = cv.height = 64;
@@ -25020,35 +25270,7 @@
           }
         }
       }
-      var crowd = [];
-      function addPerson(x, z, scale = 1) {
-        const g = new Group();
-        const dark = new MeshStandardMaterial({ color: 263690, roughness: 1, metalness: 0 });
-        for (const dx of [-0.085, 0.085]) {
-          const leg = new Mesh(new CapsuleGeometry(0.072, 0.6, 3, 6), dark);
-          leg.position.set(dx, 0.42, 0);
-          g.add(leg);
-        }
-        const torso = new Mesh(new CapsuleGeometry(0.175, 0.44, 4, 8), dark);
-        torso.position.y = 1.05;
-        torso.scale.set(1, 1, 0.72);
-        g.add(torso);
-        const head = new Mesh(new SphereGeometry(0.115, 8, 8), dark);
-        head.position.y = 1.5;
-        head.scale.set(1, 1.08, 1);
-        g.add(head);
-        g.position.set(x, 1.2, z);
-        g.scale.setScalar(scale);
-        g.rotation.y = 0.4 + Math.random() * 0.5;
-        scene.add(g);
-        crowd.push(g);
-        return g;
-      }
-      addPerson(-7.6, -2.55, 1);
-      addPerson(5.4, -2.7, 0.96);
-      addPerson(11.6, -2.4, 0.9);
-      addPerson(-24.5, -2.6, 1.02);
-      addPerson(26.5, -2.75, 0.94);
+      // 步道小人已移除
       var rainShader = {
         vertex: `
     uniform float uTime, uHeight, uRadius, uWind;
@@ -25136,11 +25358,12 @@
       var rig = { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.2, fov: 60 };
       var rigTarget = { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.2, fov: 60 };
       var PRESETS = {
-        overview: { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.205, fov: 60, dur: 2200 },
+        overview: { pos: V3(-60, 96, -40), bearing: 350, pitch: -0.16, fov: 52, dur: 2800 },
         gzt: { pos: V3(-9, 3.2, -1.6), bearing: 266, pitch: 0.245, fov: 41, dur: 2600 },
         cbd: { pos: V3(0, 2.9, -2.4), bearing: 311, pitch: 0.205, fov: 40, dur: 2400 },
         bridge: { pos: V3(46, 3, -1.8), bearing: 14, pitch: 0.075, fov: 50, dur: 2200 },
-        street: { pos: V3(-2, 2.55, 5), bearing: 34, pitch: 0.01, fov: 62, dur: 2400 }
+        street: { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.205, fov: 60, dur: 2200 },
+        aerial: { pos: V3(-60, 96, -40), bearing: 350, pitch: -0.16, fov: 52, dur: 2800 }
       };
       var tween = null;
       function easeInOutCubic(t) {
@@ -25296,7 +25519,8 @@
         FP.vel.set(0, 0);
         FP.prevKey = activeKey;
         document.body.classList.add("fp");
-        document.getElementById("btnFP").classList.add("on");
+        var fpBtn = document.getElementById("btnFP");
+        if (fpBtn) fpBtn.classList.add("on");
         umbrella.visible = true;
         hideHint();
         ensureAudio();
@@ -25306,7 +25530,8 @@
         if (!FP.on) return;
         FP.on = false;
         document.body.classList.remove("fp");
-        document.getElementById("btnFP").classList.remove("on");
+        var fpBtn2 = document.getElementById("btnFP");
+        if (fpBtn2) fpBtn2.classList.remove("on");
         umbrella.visible = false;
         FP.keys.clear();
         applyAudioLevels();
@@ -25457,6 +25682,7 @@
         return hermiteS(a.fov, b.fov, (b.fov - pa.fov) * 0.5, (nb.fov - a.fov) * 0.5, u);
       }
       function startCine() {
+        finishGrow();
         if (cine) {
           stopCine(true);
           return;
@@ -25625,6 +25851,7 @@
         document.querySelector(".brand span").textContent = weather === "dusk" ? "LIEDE BRIDGE \xB7 BLUE HOUR" : "LIEDE BRIDGE \xB7 RAINY NIGHT";
       }
       function startWeather(target) {
+        finishGrow();
         if (wx || weather === target) return;
         if (cine) stopCine(false);
         if (FP.on) exitFP(false);
@@ -25803,20 +26030,23 @@
       dock.addEventListener("click", (e) => {
         const b = e.target.closest("button");
         if (!b) return;
-        if (wx) return;
+        if (wx) {
+          toast("天气转换中，稍等片刻");
+          return;
+        }
         hideHint();
         ensureAudio();
         if (b.id === "btnCine") {
           startCine();
           return;
         }
-        if (b.id === "btnFP") {
-          if (FP.on) exitFP(true);
-          else enterFP();
+        if (b.id === "btnGrow") {
+          playGrow();
           return;
         }
         if (cine) stopCine(false);
         if (FP.on) exitFP(false);
+        finishGrow();
         goTo(b.dataset.preset);
         setActive(b.dataset.preset);
       });
@@ -26074,6 +26304,135 @@
         btnSound.classList.toggle("on", audioOn);
         applyAudioLevels();
       });
+      var bgmEl = null;
+      var bgmOn = false;
+      var btnBgm = document.getElementById("btnBgm");
+      function ensureBgm() {
+        if (bgmEl) return bgmEl;
+        bgmEl = new Audio("./bgm.mp3");
+        bgmEl.loop = true;
+        bgmEl.volume = 0;
+        bgmEl.preload = "auto";
+        return bgmEl;
+      }
+      function fadeBgm(to, ms) {
+        if (!bgmEl) return;
+        const t0 = performance.now();
+        const from = bgmEl.volume;
+        const dur = ms || 900;
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / dur);
+          bgmEl.volume = Math.max(0, Math.min(1, from + (to - from) * k));
+          if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+      btnBgm.addEventListener("click", () => {
+        const el = ensureBgm();
+        bgmOn = !bgmOn;
+        btnBgm.classList.toggle("on", bgmOn);
+        if (bgmOn) {
+          const p = el.play();
+          if (p && p.catch) p.catch(() => {});
+          fadeBgm(0.4, 1400);
+        } else {
+          fadeBgm(0, 700);
+          setTimeout(() => { if (!bgmOn) el.pause(); }, 780);
+        }
+      });
+      var growK = 1.25;
+      var GROW_END = 1.25;
+      function setGrow(v) {
+        growK = v;
+        for (const m of towerMats) {
+          if (m.uniforms && m.uniforms.uGrow) m.uniforms.uGrow.value = v;
+        }
+      }
+      var growToken = 0;
+      function finishGrow() {
+        growToken++;
+        if (growK < GROW_END) setGrow(GROW_END);
+      }
+      function playGrow() {
+        // 先升到高空俯视机位，再从地面把楼群升起来
+        if (cine) stopCine(false);
+        if (FP.on) exitFP(false);
+        goTo("overview", 2800);
+        setActive("overview");
+        const my = ++growToken;
+        setGrow(0);
+        const t0 = performance.now() + 400;
+        const dur = 4400;
+        const step = () => {
+          if (my !== growToken) return;
+          const k = Math.max(0, Math.min(1, (performance.now() - t0) / dur));
+          const e = 1 - Math.pow(1 - k, 5);
+          setGrow(e * GROW_END);
+          if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+      function toast(msg) {
+        const d = document.createElement("div");
+        d.textContent = msg;
+        d.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:rgba(10,14,20,.92);color:#e8eef6;padding:10px 20px;border-radius:999px;font:400 14px/1.4 system-ui,-apple-system,sans-serif;z-index:9999;border:1px solid rgba(255,255,255,.14);pointer-events:none";
+        document.body.appendChild(d);
+        setTimeout(() => d.remove(), 1800);
+      }
+      var shotPending = false;
+      function snapPhoto() {
+        shotPending = true;
+      }
+      function doSnap() {
+        const src = renderer.domElement;
+        const cv = document.createElement("canvas");
+        cv.width = src.width;
+        cv.height = src.height;
+        const g = cv.getContext("2d");
+        g.drawImage(src, 0, 0);
+        const W = cv.width, H = cv.height;
+        const grd = g.createRadialGradient(W / 2, H * 0.48, H * 0.34, W / 2, H * 0.5, H * 0.96);
+        grd.addColorStop(0, "rgba(0,0,0,0)");
+        grd.addColorStop(1, "rgba(0,0,0,0.30)");
+        g.fillStyle = grd;
+        g.fillRect(0, 0, W, H);
+        const sc = W / 1600;
+        const x2 = W - 54 * sc, y2 = H - 48 * sc;
+        g.textAlign = "right";
+        g.fillStyle = "rgba(255,255,255,0.94)";
+        g.font = "500 " + Math.round(27 * sc) + "px \"Songti SC\",\"Noto Serif SC\",Georgia,serif";
+        g.fillText("珠 江 新 城", x2, y2);
+        g.fillStyle = "rgba(255,255,255,0.42)";
+        g.font = "400 " + Math.round(12 * sc) + "px system-ui,-apple-system,\"Helvetica Neue\",sans-serif";
+        g.fillText((weather === "dusk" ? "BLUE HOUR" : "RAINY NIGHT") + "   ·   GUANGZHOU", x2, y2 + 23 * sc);
+        g.strokeStyle = "rgba(255,255,255,0.26)";
+        g.lineWidth = Math.max(1, sc);
+        g.beginPath();
+        g.moveTo(x2 - 168 * sc, y2 + 37 * sc);
+        g.lineTo(x2, y2 + 37 * sc);
+        g.stroke();
+        const a = document.createElement("a");
+        a.download = "zhujiang-" + Date.now() + ".png";
+        a.href = cv.toDataURL("image/png");
+        a.click();
+        toast("照片已保存");
+      }
+      function shareLink() {
+        const u = new URL(location.href);
+        u.search = "";
+        if (activeKey) u.searchParams.set("p", activeKey);
+        u.searchParams.set("wx", weather);
+        u.searchParams.set("rain", String(Math.round(rainLevel * 100)));
+        const link = u.toString();
+        const done = () => toast("链接已复制，发给朋友试试");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(done).catch(() => window.prompt("复制这个链接：", link));
+        } else {
+          window.prompt("复制这个链接：", link);
+        }
+      }
+      document.getElementById("btnShot").addEventListener("click", snapPhoto);
+      document.getElementById("btnShare").addEventListener("click", shareLink);
       document.getElementById("btnFull").addEventListener("click", () => {
         if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
         else document.exitFullscreen?.();
@@ -26190,12 +26549,12 @@
         if (gztGroup.userData.core) gztGroup.userData.core.uniforms.uTime.value = t;
         updateGztColor(t);
         gradePass.uniforms.uTime.value = t;
-        const stripFade = 1 - MathUtils.smoothstep(camera.position.y, 108, 196);
+        const stripFade = 1 - MathUtils.smoothstep(camera.position.y, 168, 330);
         const stripK = 1 + 0.55 * duskK;
         for (const s of aerialStrips) s.m.opacity = s.o * stripFade * stripK;
-        const landK = 1 - MathUtils.smoothstep(camera.position.y, 6, 42);
-        landMat.uniforms.uStrength.value = 0.1 * (0.12 + 0.88 * landK);
-        landMat.uniforms.uRipple.value = 0.3 * (0.06 + 0.94 * landK);
+        const landK = 1 - MathUtils.smoothstep(camera.position.y, 60, 240);
+        landMat.uniforms.uStrength.value = 0.26 * (0.42 + 0.58 * landK);
+        landMat.uniforms.uRipple.value = 0.3 * (0.25 + 0.75 * landK);
         const wantCine = cine ? 1 : 0;
         const gu = gradePass.uniforms.uCine;
         gu.value += (wantCine - gu.value) * (1 - Math.exp(-dt * 2.2));
@@ -26222,11 +26581,12 @@
           if (b.position.x > 900) b.position.x = -900;
           if (b.position.x < -900) b.position.x = 900;
         }
-        for (let i = 0; i < crowd.length; i++) {
-          crowd[i].rotation.z = Math.sin(t * 0.8 + i * 1.7) * 0.01;
-        }
         renderReflection();
         composer.render();
+        if (shotPending) {
+          shotPending = false;
+          doSnap();
+        }
         if (FLICK && flickN < 160) {
           flickN++;
           _fc.width = 48;
