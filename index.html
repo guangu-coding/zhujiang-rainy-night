@@ -24981,6 +24981,7 @@
             g.add(leg);
           }
           g.position.set(x, GY, z);
+          g.rotation.y = Math.PI;
           scene.add(g);
         }
         function binMesh(x, z) {
@@ -25020,9 +25021,9 @@
           scene.add(g);
         }
         for (let x = -252; x <= 252; x += 24) {
-          bench(x, 7.6);
-          binMesh(x + 11, 9.4);
-          lampPost(x + 5, 5.4);
+          bench(x, -0.9);
+          binMesh(x + 11, 0.9);
+          lampPost(x + 5, -1.9);
         }
         for (let x = -264; x <= 264; x += 12) {
           const b = new Mesh(new BoxGeometry(0.17, 0.64, 0.17), darkMat);
