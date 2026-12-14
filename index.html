@@ -261,8 +261,8 @@
     <button id="btnSound" title="环境音">♪</button>
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
-    <button id="btnRain" title="收雨">◌</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
+    <button id="btnIll" title="透视错觉">◫</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
   <div class="wxctl" id="wxctl">
@@ -24983,80 +24983,6 @@
           c.userData.trail = tr;
         }
       }
-      // ---- 步道家具：给贴地视角铺出「街道密度」，只加物件不动主逻辑 ----
-      {
-        const GY = 1.22;
-        const steelMat = new MeshStandardMaterial({ color: 4540488, roughness: 0.72, metalness: 0.28 });
-        const darkMat = new MeshStandardMaterial({ color: 2303018, roughness: 0.9, metalness: 0.08 });
-        const seatMat = new MeshStandardMaterial({ color: 7235938, roughness: 0.82 });
-        const glowMat = new MeshBasicMaterial({ color: 16763580, fog: true });
-        const vendMat = new MeshBasicMaterial({ color: 10079487, fog: true });
-        function bench(x, z) {
-          const g = new Group();
-          const seat = new Mesh(new BoxGeometry(1.9, 0.09, 0.52), seatMat);
-          seat.position.y = 0.46;
-          g.add(seat);
-          const bk = new Mesh(new BoxGeometry(1.9, 0.42, 0.08), seatMat);
-          bk.position.set(0, 0.72, -0.22);
-          bk.rotation.x = -0.12;
-          g.add(bk);
-          for (const sx of [-0.78, 0.78]) {
-            const leg = new Mesh(new BoxGeometry(0.09, 0.46, 0.42), steelMat);
-            leg.position.set(sx, 0.23, 0);
-            g.add(leg);
-          }
-          g.position.set(x, GY, z);
-          g.rotation.y = Math.PI;
-          scene.add(g);
-        }
-        function binMesh(x, z) {
-          const g = new Group();
-          const body = new Mesh(new BoxGeometry(0.42, 0.86, 0.42), darkMat);
-          body.position.y = 0.43;
-          g.add(body);
-          const top = new Mesh(new BoxGeometry(0.48, 0.07, 0.48), steelMat);
-          top.position.y = 0.90;
-          g.add(top);
-          g.position.set(x, GY, z);
-          scene.add(g);
-        }
-        function lampPost(x, z) {
-          const g = new Group();
-          const pole = new Mesh(new BoxGeometry(0.16, 6.2, 0.16), steelMat);
-          pole.position.y = 3.1;
-          g.add(pole);
-          const arm = new Mesh(new BoxGeometry(1.1, 0.1, 0.12), steelMat);
-          arm.position.set(0.5, 6.12, 0);
-          g.add(arm);
-          const head = new Mesh(new BoxGeometry(0.46, 0.14, 0.26), glowMat);
-          head.position.set(0.98, 6.04, 0);
-          g.add(head);
-          g.position.set(x, GY, z);
-          scene.add(g);
-        }
-        function vendor(x, z) {
-          const g = new Group();
-          const body = new Mesh(new BoxGeometry(1.06, 1.92, 0.72), darkMat);
-          body.position.y = 0.96;
-          g.add(body);
-          const face = new Mesh(new BoxGeometry(0.86, 1.3, 0.04), vendMat);
-          face.position.set(0, 1.15, 0.37);
-          g.add(face);
-          g.position.set(x, GY, z);
-          scene.add(g);
-        }
-        for (let x = -252; x <= 252; x += 24) {
-          bench(x, -0.9);
-          binMesh(x + 11, 0.9);
-          lampPost(x + 5, -1.9);
-        }
-        for (let x = -264; x <= 264; x += 12) {
-          const b = new Mesh(new BoxGeometry(0.17, 0.64, 0.17), darkMat);
-          b.position.set(x, GY + 0.32, -2.4);
-          scene.add(b);
-        }
-        for (const vx of [-84, 36, 156]) vendor(vx, 14.5);
-      }
       var boats = [];
       {
         const hullMat = new MeshBasicMaterial({ color: 461584 });
@@ -26280,7 +26206,9 @@
           uTime: { value: 0 },
           uCine: { value: 0 },
           uWet: { value: 1 },
-          uRes: { value: new Vector2(window.innerWidth, window.innerHeight) }
+          uRes: { value: new Vector2(window.innerWidth, window.innerHeight) },
+          uIll: { value: 0 },
+          uYawV: { value: 0 }
         },
         vertexShader: `
     varying vec2 vUv;
@@ -26291,6 +26219,8 @@
     uniform float uCine;
     uniform float uWet;
     uniform vec2 uRes;
+    uniform float uIll;
+    uniform float uYawV;
     varying vec2 vUv;
     float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
 
@@ -26322,6 +26252,17 @@
       float drops = lensDrops(vUv, warp) * uWet;
       vec3 c = texture2D(tDiffuse, clamp(vUv + warp * uWet, 0.002, 0.998)).rgb;
 
+      // \u900F\u89C6\u9519\u89C9\uFF1A\u753B\u9762\u6309\u6C34\u5E73\u6761\u5E26\u9519\u4F4D\uFF0C\u8D8A\u9760\u753B\u9762\u4E0A\u4E0B\u7F18\u504F\u79FB\u8D8A\u5927
+      // \u8F6C\u52A8\u89C6\u89D2\u65F6\u9519\u4F4D\u52A0\u5267\uFF0C\u5B8C\u5168\u505C\u4E0B\u65F6\u56DE\u5230\u5F88\u5F31\u7684\u57FA\u7840\u503C\uFF0C\u4E0D\u5E72\u6270\u9759\u6001\u8D4F\u56FE
+      if (uIll > 0.001) {
+        float amp = uIll * (0.010 + 0.062 * clamp(uYawV * 2.4, 0.0, 1.0));
+        float band = floor(vUv.y * 30.0);
+        float ph = band * 0.6180;
+        float dx = (sin(ph) * 0.66 + sin(ph * 2.3 + 1.7) * 0.34) * amp;
+        dx *= 0.30 + abs(vUv.y - 0.5) * 1.45;
+        c = texture2D(tDiffuse, clamp(vec2(vUv.x + dx, vUv.y), 0.002, 0.998)).rgb;
+      }
+
       // \u6C34\u73E0\u8FB9\u7F18\u7684\u4E00\u70B9\u70B9\u53CD\u5149
       c += drops * 0.012;
 
@@ -26346,6 +26287,14 @@
       });
       composer.addPass(gradePass);
       composer.addPass(new OutputPass());
+      // ---- 透视错觉：画面横向条带错位，转视角时加剧 ----
+      var illOn = false, lastCamYaw = camera.rotation.y;
+      document.getElementById("btnIll").addEventListener("click", () => {
+        illOn = !illOn;
+        gradePass.uniforms.uIll.value = illOn ? 1 : 0;
+        document.getElementById("btnIll").classList.toggle("on", illOn);
+        toast(illOn ? "透视错觉：转动视角试试" : "透视错觉已关闭");
+      });
       var audioCtx = null;
       var rainGain = null;
       var patterGain = null;
@@ -26633,29 +26582,6 @@
           applyWeather(weather === "dusk" ? 1 : 0);
         }
       }
-      // ---- 收雨：雨停、涟漪散完、雾慢慢散开 ----
-      var rainStop = null;
-      function stopRainNow() {
-        if (rainStop || rainLevel < 0.02) return;
-        rainStop = { t: 0, dur: 4.6, from: rainLevel };
-        toast("雨在收");
-      }
-      function updateRainStop(dt) {
-        if (!rainStop) return;
-        rainStop.t += dt;
-        const k = Math.min(1, rainStop.t / rainStop.dur);
-        const e = k * k * (3 - 2 * k);
-        setRainLevel(rainStop.from * (1 - e));
-        if (fogDensU) {
-          const base = FOG_DENSITY + (DUSK_DENSITY - FOG_DENSITY) * duskK;
-          for (const u of fogDensU) u.value = base * (1 - 0.42 * e);
-        }
-        if (k >= 1) {
-          rainStop = null;
-          applyWeather(duskK);
-        }
-      }
-      document.getElementById("btnRain").addEventListener("click", stopRainNow);
       // ---- 城市声景：远处车流、江风、偶尔一声船笛 ----
       var cityGain = null, windGain = null, cityBuilt = false, hornAt = 0;
       function ensureCityAudio() {
@@ -26922,8 +26848,16 @@
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
         updateMusic(dt);
+        // 透视错觉：用相机方位角变化速度驱动条带错位强度
+        {
+          const cy = camera.rotation.y;
+          let dy = Math.abs(cy - lastCamYaw);
+          if (dy > Math.PI) dy = Math.PI * 2 - dy;
+          lastCamYaw = cy;
+          const yv = Math.min((dy / Math.max(dt, 0.001)) * 0.14, 1);
+          gradePass.uniforms.uYawV.value += (yv - gradePass.uniforms.uYawV.value) * 0.25;
+        }
         updateTimelapse(dt);
-        updateRainStop(dt);
         updateCityAudio(dt, t);
         waterMat.uniforms.uTime.value = t;
         groundMat.uniforms.uTime.value = t;
