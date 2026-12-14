@@ -202,28 +202,6 @@
   .cineui button:hover{ color:#fff; background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.32); }
   .cineui .esc{ font-size:9px; letter-spacing:.22em; color:rgba(233,240,247,.32); }
 
-  .txtpanel{
-    position:fixed; left:50%; bottom:calc(11.5vh + 30px); z-index:32;
-    transform:translateX(-50%) translateY(10px);
-    display:flex; align-items:center; gap:8px; padding:7px 8px 7px 16px;
-    border-radius:999px; border:1px solid rgba(255,255,255,.16);
-    background:rgba(9,13,20,.84); box-shadow:0 14px 44px rgba(0,0,0,.5);
-    opacity:0; pointer-events:none; transition:opacity .28s ease, transform .28s ease;
-  }
-  .txtpanel.on{ opacity:1; pointer-events:auto; transform:translateX(-50%); }
-  .txtpanel input{
-    width:232px; border:0; background:transparent; outline:none;
-    color:#eaf1f8; font-family:inherit; font-size:12.5px; letter-spacing:.08em;
-  }
-  .txtpanel input::placeholder{ color:rgba(233,240,247,.34); }
-  .txtpanel button{
-    border:0; border-radius:999px; padding:7px 14px; cursor:pointer;
-    background:rgba(255,200,130,.16); color:#ffd7a8;
-    font-family:inherit; font-size:11px; letter-spacing:.16em;
-    transition:background .25s, color .25s;
-  }
-  .txtpanel button:hover{ background:rgba(255,200,130,.28); color:#fff; }
-
   .cinecap{
     position:fixed; left:50%; bottom:calc(11.5vh + 24px); z-index:26; pointer-events:none;
     transform:translateX(-50%) translateY(8px);
@@ -233,6 +211,7 @@
     opacity:0; transition: opacity 1.8s ease, transform 1.8s ease;
   }
   body.cine .cinecap{ opacity:1; transform:translateX(-50%); }
+  body.ot .cinecap{ opacity:1; transform:translateX(-50%); }
 
   .fpbadge{
     position:fixed; left:50%; bottom:76px; z-index:22; pointer-events:none;
@@ -282,7 +261,8 @@
     <button id="btnSound" title="环境音">♪</button>
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
-    <button id="btnText" title="楼体投字">字</button>
+    <button id="btnGlass" title="隔着玻璃看城市">◍</button>
+    <button id="btnOff" title="全城熄灯">◐</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
@@ -295,10 +275,6 @@
     <input id="rainRange" type="range" min="0" max="100" value="55" step="1" aria-label="雨量">
     <span class="rv" id="rainVal">55</span>
   </div>
-  <div class="txtpanel" id="txtPanel">
-    <input id="txtInput" maxlength="16" placeholder="写一句话，投到楼体上" />
-    <button id="txtGo">投 上 墙</button>
-  </div>
   <div class="hint" id="hint">拖动环视 · 滚轮变焦 · 双击复位</div>
   <nav class="dock" id="dock">
     <button data-preset="overview" class="on">全景总览</button>
@@ -308,6 +284,7 @@
     <button data-preset="street">江畔步道</button>
     <span class="sep"></span>
     <button id="btnCine" class="act">电影漫游</button>
+    <button id="btnOne">一镜到底</button>
     <button id="btnShow" class="show">灯光秀</button>
   </nav>
 </div>
@@ -24095,8 +24072,7 @@
   ${GLSL_COMMON}
   uniform vec3 uWall, uWarmC, uCoolC, uFogColor, uMist;
   uniform float uFogDensity, uPix, uDusk, uShow, uShowT;
-  uniform sampler2D uText;
-  uniform float uTextAmt, uTextScroll, uBeat;
+  uniform float uBeat, uOff, uOffR;
   varying vec3 vW, vN, vSize, vParam;
   varying float vCrown;
   varying float vY0;
@@ -24173,20 +24149,14 @@
     // 音乐：整片楼海跟着鼓点呼吸
     emit *= 1.0 + 1.15 * uBeat;
 
-    // 楼体投字：只投在朝江（法线沿 Z）的立面上，像真实的灯光秀上墙
-    if (uTextAmt > 0.001 && abs(vN.z) > 0.45) {
-      float band0 = 58.0, band1 = 176.0;
-      if (vY0 > band0 && vY0 < band1) {
-        float sx = vN.z > 0.0 ? 1.0 : -1.0;
-        float tx = fract((vW.x * sx + 900.0) / 620.0 + uTextScroll);
-        float ty = (vY0 - band0) / (band1 - band0);
-        float ta = texture2D(uText, vec2(tx, ty)).a;
-        float ted = smoothstep(0.0, 0.10, ty) * (1.0 - smoothstep(0.90, 1.0, ty));
-        vec3 tcol = vec3(1.0, 0.88, 0.66);
-        emit += tcol * ta * uTextAmt * ted * (0.55 + 0.85 * mask);
-        wall += tcol * ta * uTextAmt * ted * 0.05;
-      }
-    }
+    // 全城熄灯 / 逐栋复电：按 seed 排队，复电顺序与熄灯相反
+    float dA = fract(seed * 0.71) * 0.6;
+    float dark1 = smoothstep(dA, dA + 0.5, uOff);
+    float dB = (1.0 - fract(seed * 0.71)) * 0.6;
+    float dark2 = smoothstep(dB, dB + 0.5, uOffR);
+    float dark = clamp(dark1 - dark2, 0.0, 1.0);
+    emit *= (1.0 - dark);
+    wall *= (1.0 - 0.62 * dark);
 
     float d = distance(vW, cameraPosition);
     // \u8D8A\u8FDC\u7A97\u706F\u8D8A\u5F31\uFF1A\u8FDC\u666F\u53EA\u7559\u96FE\u91CC\u7684\u8F6E\u5ED3\uFF0C\u907F\u514D\u6574\u7247\u697C\u6D77\u7CCA\u6210\u767D\u566A
@@ -24214,19 +24184,9 @@
   }
 `;
       var towerMats = [];
-      // ---- 楼体投字：一张 canvas 纹理，所有楼共用同一组 uniform ----
-      var TEXT_CV = document.createElement("canvas");
-      TEXT_CV.width = 1024;
-      TEXT_CV.height = 256;
-      var TEXT_CTX = TEXT_CV.getContext("2d");
-      var TEXT_TEX = new CanvasTexture(TEXT_CV);
-      TEXT_TEX.minFilter = LinearFilter;
-      TEXT_TEX.magFilter = LinearFilter;
-      TEXT_TEX.generateMipmaps = false;
-      var U_TEXT = { value: TEXT_TEX };
-      var U_TEXTAMT = { value: 0 };
-      var U_TEXTSCROLL = { value: 0 };
       var U_BEAT = { value: 0 };
+      var U_OFF = { value: 0 };
+      var U_OFFR = { value: 0 };
       function towerMaterial(opt = {}) {
         const m = new ShaderMaterial({
           uniforms: {
@@ -24240,10 +24200,9 @@
             uPix: { value: 1e-3 },
             uShow: { value: 0 },
             uShowT: { value: 0 },
-            uText: U_TEXT,
-            uTextAmt: U_TEXTAMT,
-            uTextScroll: U_TEXTSCROLL,
-            uBeat: U_BEAT
+            uBeat: U_BEAT,
+            uOff: U_OFF,
+            uOffR: U_OFFR
           },
           vertexShader: TOWER_VERT,
           fragmentShader: TOWER_FRAG
@@ -24977,6 +24936,40 @@
           cars.push(g);
         }
         bridge.userData.cars = cars;
+        // 车灯光轨：长曝光的拖影，贴在桥面上
+        const trailGeo = new PlaneGeometry(1.15, 26);
+        trailGeo.rotateX(-Math.PI / 2);
+        {
+          const pa = trailGeo.attributes.position;
+          const cols = new Float32Array(pa.count * 4);
+          for (let i = 0; i < pa.count; i++) {
+            const a = pa.getZ(i) > 0 ? 0.92 : 0.0;
+            cols[i * 4] = 1.0;
+            cols[i * 4 + 1] = 0.80;
+            cols[i * 4 + 2] = 0.58;
+            cols[i * 4 + 3] = a;
+          }
+          trailGeo.setAttribute("color", new BufferAttribute(cols, 4));
+        }
+        const trailMat = new MeshBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+          side: DoubleSide,
+          blending: AdditiveBlending,
+          fog: true
+        });
+        for (const c of cars) {
+          const tr = new Mesh(trailGeo, trailMat);
+          const s = c.userData.dir > 0 ? 1 : -1;
+          const sg = tr.scale;
+          sg.z = s;
+          tr.position.set(c.position.x, 30.66, c.position.z - 13 * s);
+          tr.userData.s = s;
+          bridge.add(tr);
+          c.userData.trail = tr;
+        }
       }
       var boats = [];
       {
@@ -26079,6 +26072,7 @@
         if (k === "escape") {
           if (cine) stopCine(true);
           else if (wx) finishWx();
+          else if (oneTake) stopOneTake();
           else if (FP.on) exitFP(true);
           return;
         }
@@ -26117,6 +26111,11 @@
           toggleShow();
           return;
         }
+        if (b.id === "btnOne") {
+          playOneTake();
+          return;
+        }
+        if (oneTake) stopOneTake();
         if (cine) stopCine(false);
         if (FP.on) exitFP(false);
         goTo(b.dataset.preset);
@@ -26191,6 +26190,7 @@
           uTime: { value: 0 },
           uCine: { value: 0 },
           uWet: { value: 1 },
+          uGlass: { value: 0 },
           uRes: { value: new Vector2(window.innerWidth, window.innerHeight) }
         },
         vertexShader: `
@@ -26201,6 +26201,7 @@
     uniform float uTime;
     uniform float uCine;
     uniform float uWet;
+    uniform float uGlass;
     uniform vec2 uRes;
     varying vec2 vUv;
     float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
@@ -26209,21 +26210,24 @@
     float lensDrops(vec2 uv, out vec2 warp){
       float dsum = 0.0;
       warp = vec2(0.0);
-      // \u6C34\u73E0\uFF1A\u6570\u91CF\u5C11\u3001\u8FB9\u7F18\u8584\uFF0C\u53EA\u505A\u4E00\u70B9\u70B9\u300C\u73BB\u7483\u611F\u300D
-      for (int L = 0; L < 2; L++){
-        float sc = (L == 0) ? 6.0 : 11.0;
+      float amt = uGlass;
+      // 水珠：数量少、边缘薄，只做一点点「玻璃感」；玻璃模式下水珠更多更大
+      for (int L = 0; L < 3; L++){
+        float sc = (L == 0) ? 6.0 : ((L == 1) ? 11.0 : 19.0);
         vec2 g = uv * vec2(sc, sc * 0.6);
-        if (L == 1) g.y += uTime * 0.05;
+        if (L >= 1) g.y += uTime * (0.05 + 0.035 * float(L));
         vec2 id = floor(g);
         vec2 f = fract(g) - 0.5;
         float h = h21(id + float(L) * 23.0);
-        if (h < 0.90) continue;
+        if (L == 2 && amt < 0.01) continue;
+        float gate = mix(0.90, 0.42, amt * (L == 0 ? 1.0 : 0.55));
+        if (h < gate) continue;
         vec2 c = (vec2(h21(id + 3.7), h21(id + 9.1)) - 0.5) * 0.40;
         vec2 d = (f - c) * vec2(1.0, 0.55);
-        float r = 0.055 + 0.045 * h21(id + 5.3);
+        float r = (0.055 + 0.045 * h21(id + 5.3)) * mix(1.0, 1.85, amt);
         float blob = smoothstep(r, r * 0.15, length(d));
         dsum = max(dsum, blob);
-        warp += d * blob * 0.016;
+        warp += d * blob * mix(0.016, 0.085, amt);
       }
       return dsum;
     }
@@ -26232,10 +26236,19 @@
       vec2 warp;
       // \u96E8\u505C\u4E86\uFF0C\u955C\u5934\u4E5F\u5C31\u5E72\u4E86\uFF1A\u6C34\u73E0\u968F uWet \u4E00\u8D77\u9000\u573A
       float drops = lensDrops(vUv, warp) * uWet;
-      vec3 c = texture2D(tDiffuse, clamp(vUv + warp * uWet, 0.002, 0.998)).rgb;
+      vec3 c;
+      if (uGlass > 0.01) {
+        // 玻璃模式：水珠带一点色散，像真的隔着一层车窗
+        vec2 wv = warp * uWet;
+        c = texture2D(tDiffuse, clamp(vUv + wv, 0.002, 0.998)).rgb;
+        c.r = texture2D(tDiffuse, clamp(vUv + wv + wv * 0.16 * uGlass, 0.002, 0.998)).r;
+        c.b = texture2D(tDiffuse, clamp(vUv + wv - wv * 0.16 * uGlass, 0.002, 0.998)).b;
+      } else {
+        c = texture2D(tDiffuse, clamp(vUv + warp * uWet, 0.002, 0.998)).rgb;
+      }
 
       // \u6C34\u73E0\u8FB9\u7F18\u7684\u4E00\u70B9\u70B9\u53CD\u5149
-      c += drops * 0.012;
+      c += drops * (0.012 + 0.030 * uGlass);
 
       vec2 q = vUv - 0.5;
       float vig = smoothstep(0.92, 0.28, length(q * vec2(1.05, 0.92)));
@@ -26449,55 +26462,115 @@
         }
         U_BEAT.value = beatPulse;
       }
-      // ---- 楼体投字 ----
-      var txtPanel = document.getElementById("txtPanel");
-      var txtInput = document.getElementById("txtInput");
-      var textOn = false;
-      var textAmt = 0;
-      function drawTextOnCanvas(s) {
-        const g = TEXT_CTX;
-        g.clearRect(0, 0, TEXT_CV.width, TEXT_CV.height);
-        g.fillStyle = "#ffffff";
-        g.textAlign = "center";
-        g.textBaseline = "middle";
-        g.font = '600 126px "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
-        g.fillText(s, TEXT_CV.width / 2, TEXT_CV.height / 2);
-        TEXT_TEX.needsUpdate = true;
+      // ---- 全城熄灯：先按 seed 排队熄灭，再反向逐栋复电 ----
+      var blackoutBusy = false;
+      function playBlackout() {
+        if (blackoutBusy) return;
+        blackoutBusy = true;
+        const t0 = performance.now();
+        const DARK = 2300;
+        const HOLD = 900;
+        const BACK = 2600;
+        const step = () => {
+          const el = performance.now() - t0;
+          if (el < DARK) {
+            U_OFF.value = (el / DARK) * 1.2;
+            U_OFFR.value = 0;
+          } else if (el < DARK + HOLD) {
+            U_OFF.value = 1.2;
+            U_OFFR.value = 0;
+          } else if (el < DARK + HOLD + BACK) {
+            U_OFF.value = 1.2;
+            U_OFFR.value = ((el - DARK - HOLD) / BACK) * 1.2;
+          } else {
+            U_OFF.value = 0;
+            U_OFFR.value = 0;
+            blackoutBusy = false;
+            return;
+          }
+          requestAnimationFrame(step);
+        };
+        toast("全城熄灯");
+        requestAnimationFrame(step);
       }
-      function syncTextBtn() {
-        document.getElementById("btnText").classList.toggle("on", textOn);
-      }
-      function applyText() {
-        const s = (txtInput.value || "").trim();
-        txtPanel.classList.remove("on");
-        if (!s) {
-          textOn = false;
-          syncTextBtn();
-          toast("投字已撤下");
-          return;
-        }
-        drawTextOnCanvas(s);
-        textOn = true;
-        syncTextBtn();
-        toast("已投到楼体上");
-      }
-      function toggleText() {
-        if (textOn) {
-          textOn = false;
-          txtPanel.classList.remove("on");
-          syncTextBtn();
-          toast("投字已撤下");
-          return;
-        }
-        txtPanel.classList.add("on");
-        setTimeout(() => txtInput.focus(), 60);
-      }
-      document.getElementById("btnText").addEventListener("click", toggleText);
-      document.getElementById("txtGo").addEventListener("click", applyText);
-      txtInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") applyText();
-      });
       var showOn = false;
+      // ---- 玻璃模式：隔着一层车窗看城市 ----
+      var glassOn = false;
+      var glassK = 0;
+      document.getElementById("btnGlass").addEventListener("click", () => {
+        glassOn = !glassOn;
+        document.getElementById("btnGlass").classList.toggle("on", glassOn);
+        toast(glassOn ? "隔着玻璃看城市" : "玻璃已摇下");
+      });
+      document.getElementById("btnOff").addEventListener("click", playBlackout);
+      // ---- 一镜到底：贴着水面推到高空 ----
+      var OT = {
+        px: [30, 18, 2, -14, -40, -60],
+        py: [1.6, 2.2, 2.6, 2.9, 20, 96],
+        pz: [120, 40, 6, -2, -20, -40],
+        b: [352, 330, 305, 262, 300, 350],
+        p: [0.03, 0.06, 0.12, 0.16, 0.02, -0.16],
+        f: [62, 58, 56, 48, 50, 52]
+      };
+      function crVal(a, t) {
+        const n = a.length - 1;
+        const x = Math.max(0, Math.min(n - 1e-6, t * n));
+        const i = Math.floor(x);
+        const u = x - i;
+        const p0 = a[Math.max(0, i - 1)];
+        const p1 = a[i];
+        const p2 = a[i + 1];
+        const p3 = a[Math.min(n, i + 2)];
+        const u2 = u * u;
+        const u3 = u2 * u;
+        return 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3);
+      }
+      var oneTake = null;
+      function stopOneTake() {
+        oneTake = null;
+        document.body.classList.remove("ot");
+      }
+      function playOneTake() {
+        if (oneTake) return;
+        if (cine) stopCine(false);
+        if (wx) finishWx();
+        if (FP.on) exitFP(false);
+        tween = null;
+        oneTake = {
+          t: 0,
+          dur: 21,
+          sp: rig.pos.clone(),
+          sb: rig.bearing,
+          spi: rig.pitch,
+          sf: rig.fov
+        };
+        document.body.classList.add("ot");
+        toast("一镜到底 · ESC 退出");
+      }
+      function updateOneTake(dt) {
+        oneTake.t += dt;
+        const k = Math.min(1, oneTake.t / oneTake.dur);
+        const e = k * k * (3 - 2 * k);
+        // 开头 16% 从当前机位融进长镜头，避免硬切
+        const w = Math.min(1, e / 0.16);
+        const ww = w * w * (3 - 2 * w);
+        const tx = crVal(OT.px, e), ty = crVal(OT.py, e), tz = crVal(OT.pz, e);
+        const tb = crVal(OT.b, e), tp = crVal(OT.p, e), tf = crVal(OT.f, e);
+        rig.pos.set(
+          oneTake.sp.x + (tx - oneTake.sp.x) * ww,
+          oneTake.sp.y + (ty - oneTake.sp.y) * ww,
+          oneTake.sp.z + (tz - oneTake.sp.z) * ww
+        );
+        rig.bearing = oneTake.sb + (tb - oneTake.sb) * ww;
+        rig.pitch = oneTake.spi + (tp - oneTake.spi) * ww;
+        rig.fov = oneTake.sf + (tf - oneTake.sf) * ww;
+        applyRig();
+        if (k >= 1) {
+          stopOneTake();
+          setActive("overview");
+        }
+      }
+      document.getElementById("btnOne").addEventListener("click", playOneTake);
       var showK = 0;
       var showT = 0;
       var gztT = 0;
@@ -26610,6 +26683,10 @@
       var _fc = document.createElement("canvas");
       var _fcx = _fc.getContext("2d", { willReadFrequently: true });
       function updateCamera(dt) {
+        if (oneTake) {
+          updateOneTake(dt);
+          return;
+        }
         if (cine) {
           updateCine(dt);
           return;
@@ -26688,9 +26765,8 @@
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
         updateMusic(dt);
-        textAmt += ((textOn ? 1 : 0) - textAmt) * (1 - Math.exp(-dt * 3));
-        U_TEXTAMT.value = textAmt;
-        if (textOn) U_TEXTSCROLL.value = (U_TEXTSCROLL.value + dt * 0.035) % 1;
+        glassK += ((glassOn ? 1 : 0) - glassK) * (1 - Math.exp(-dt * 2.6));
+        gradePass.uniforms.uGlass.value = glassK;
         waterMat.uniforms.uTime.value = t;
         groundMat.uniforms.uTime.value = t;
         sky.material.uniforms.uTime.value = t;
@@ -26724,6 +26800,8 @@
           c.position.z += c.userData.speed * dt;
           if (c.position.z > 160) c.position.z = -780;
           if (c.position.z < -780) c.position.z = 160;
+          const tr = c.userData.trail;
+          if (tr) tr.position.z = c.position.z - 13 * tr.userData.s;
         }
         for (const b of boats) {
           b.position.x += b.userData.speed * dt;
