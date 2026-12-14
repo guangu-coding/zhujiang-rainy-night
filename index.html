@@ -261,8 +261,6 @@
     <button id="btnSound" title="环境音">♪</button>
     <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
-    <button id="btnGlass" title="隔着玻璃看城市">◍</button>
-    <button id="btnOff" title="全城熄灯">◐</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnFull" title="全屏">⛶</button>
   </div>
@@ -24072,7 +24070,7 @@
   ${GLSL_COMMON}
   uniform vec3 uWall, uWarmC, uCoolC, uFogColor, uMist;
   uniform float uFogDensity, uPix, uDusk, uShow, uShowT;
-  uniform float uBeat, uOff, uOffR;
+  uniform float uBeat;
   varying vec3 vW, vN, vSize, vParam;
   varying float vCrown;
   varying float vY0;
@@ -24149,15 +24147,6 @@
     // 音乐：整片楼海跟着鼓点呼吸
     emit *= 1.0 + 1.15 * uBeat;
 
-    // 全城熄灯 / 逐栋复电：按 seed 排队，复电顺序与熄灯相反
-    float dA = fract(seed * 0.71) * 0.6;
-    float dark1 = smoothstep(dA, dA + 0.5, uOff);
-    float dB = (1.0 - fract(seed * 0.71)) * 0.6;
-    float dark2 = smoothstep(dB, dB + 0.5, uOffR);
-    float dark = clamp(dark1 - dark2, 0.0, 1.0);
-    emit *= (1.0 - dark);
-    wall *= (1.0 - 0.62 * dark);
-
     float d = distance(vW, cameraPosition);
     // \u8D8A\u8FDC\u7A97\u706F\u8D8A\u5F31\uFF1A\u8FDC\u666F\u53EA\u7559\u96FE\u91CC\u7684\u8F6E\u5ED3\uFF0C\u907F\u514D\u6574\u7247\u697C\u6D77\u7CCA\u6210\u767D\u566A
     float att = mix(1.0, 0.32, smoothstep(280.0, 2300.0, d));
@@ -24185,8 +24174,6 @@
 `;
       var towerMats = [];
       var U_BEAT = { value: 0 };
-      var U_OFF = { value: 0 };
-      var U_OFFR = { value: 0 };
       function towerMaterial(opt = {}) {
         const m = new ShaderMaterial({
           uniforms: {
@@ -24200,9 +24187,7 @@
             uPix: { value: 1e-3 },
             uShow: { value: 0 },
             uShowT: { value: 0 },
-            uBeat: U_BEAT,
-            uOff: U_OFF,
-            uOffR: U_OFFR
+            uBeat: U_BEAT
           },
           vertexShader: TOWER_VERT,
           fragmentShader: TOWER_FRAG
@@ -26190,7 +26175,6 @@
           uTime: { value: 0 },
           uCine: { value: 0 },
           uWet: { value: 1 },
-          uGlass: { value: 0 },
           uRes: { value: new Vector2(window.innerWidth, window.innerHeight) }
         },
         vertexShader: `
@@ -26201,7 +26185,6 @@
     uniform float uTime;
     uniform float uCine;
     uniform float uWet;
-    uniform float uGlass;
     uniform vec2 uRes;
     varying vec2 vUv;
     float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
@@ -26210,24 +26193,20 @@
     float lensDrops(vec2 uv, out vec2 warp){
       float dsum = 0.0;
       warp = vec2(0.0);
-      float amt = uGlass;
-      // 水珠：数量少、边缘薄，只做一点点「玻璃感」；玻璃模式下水珠更多更大
-      for (int L = 0; L < 3; L++){
-        float sc = (L == 0) ? 6.0 : ((L == 1) ? 11.0 : 19.0);
+      for (int L = 0; L < 2; L++){
+        float sc = (L == 0) ? 6.0 : 11.0;
         vec2 g = uv * vec2(sc, sc * 0.6);
-        if (L >= 1) g.y += uTime * (0.05 + 0.035 * float(L));
+        if (L == 1) g.y += uTime * 0.05;
         vec2 id = floor(g);
         vec2 f = fract(g) - 0.5;
         float h = h21(id + float(L) * 23.0);
-        if (L == 2 && amt < 0.01) continue;
-        float gate = mix(0.90, 0.42, amt * (L == 0 ? 1.0 : 0.55));
-        if (h < gate) continue;
+        if (h < 0.90) continue;
         vec2 c = (vec2(h21(id + 3.7), h21(id + 9.1)) - 0.5) * 0.40;
         vec2 d = (f - c) * vec2(1.0, 0.55);
-        float r = (0.055 + 0.045 * h21(id + 5.3)) * mix(1.0, 1.85, amt);
+        float r = 0.055 + 0.045 * h21(id + 5.3);
         float blob = smoothstep(r, r * 0.15, length(d));
         dsum = max(dsum, blob);
-        warp += d * blob * mix(0.016, 0.085, amt);
+        warp += d * blob * 0.016;
       }
       return dsum;
     }
@@ -26236,19 +26215,10 @@
       vec2 warp;
       // \u96E8\u505C\u4E86\uFF0C\u955C\u5934\u4E5F\u5C31\u5E72\u4E86\uFF1A\u6C34\u73E0\u968F uWet \u4E00\u8D77\u9000\u573A
       float drops = lensDrops(vUv, warp) * uWet;
-      vec3 c;
-      if (uGlass > 0.01) {
-        // 玻璃模式：水珠带一点色散，像真的隔着一层车窗
-        vec2 wv = warp * uWet;
-        c = texture2D(tDiffuse, clamp(vUv + wv, 0.002, 0.998)).rgb;
-        c.r = texture2D(tDiffuse, clamp(vUv + wv + wv * 0.16 * uGlass, 0.002, 0.998)).r;
-        c.b = texture2D(tDiffuse, clamp(vUv + wv - wv * 0.16 * uGlass, 0.002, 0.998)).b;
-      } else {
-        c = texture2D(tDiffuse, clamp(vUv + warp * uWet, 0.002, 0.998)).rgb;
-      }
+      vec3 c = texture2D(tDiffuse, clamp(vUv + warp * uWet, 0.002, 0.998)).rgb;
 
       // \u6C34\u73E0\u8FB9\u7F18\u7684\u4E00\u70B9\u70B9\u53CD\u5149
-      c += drops * (0.012 + 0.030 * uGlass);
+      c += drops * 0.012;
 
       vec2 q = vUv - 0.5;
       float vig = smoothstep(0.92, 0.28, length(q * vec2(1.05, 0.92)));
@@ -26462,47 +26432,7 @@
         }
         U_BEAT.value = beatPulse;
       }
-      // ---- 全城熄灯：先按 seed 排队熄灭，再反向逐栋复电 ----
-      var blackoutBusy = false;
-      function playBlackout() {
-        if (blackoutBusy) return;
-        blackoutBusy = true;
-        const t0 = performance.now();
-        const DARK = 2300;
-        const HOLD = 900;
-        const BACK = 2600;
-        const step = () => {
-          const el = performance.now() - t0;
-          if (el < DARK) {
-            U_OFF.value = (el / DARK) * 1.2;
-            U_OFFR.value = 0;
-          } else if (el < DARK + HOLD) {
-            U_OFF.value = 1.2;
-            U_OFFR.value = 0;
-          } else if (el < DARK + HOLD + BACK) {
-            U_OFF.value = 1.2;
-            U_OFFR.value = ((el - DARK - HOLD) / BACK) * 1.2;
-          } else {
-            U_OFF.value = 0;
-            U_OFFR.value = 0;
-            blackoutBusy = false;
-            return;
-          }
-          requestAnimationFrame(step);
-        };
-        toast("全城熄灯");
-        requestAnimationFrame(step);
-      }
       var showOn = false;
-      // ---- 玻璃模式：隔着一层车窗看城市 ----
-      var glassOn = false;
-      var glassK = 0;
-      document.getElementById("btnGlass").addEventListener("click", () => {
-        glassOn = !glassOn;
-        document.getElementById("btnGlass").classList.toggle("on", glassOn);
-        toast(glassOn ? "隔着玻璃看城市" : "玻璃已摇下");
-      });
-      document.getElementById("btnOff").addEventListener("click", playBlackout);
       // ---- 一镜到底：贴着水面推到高空 ----
       var OT = {
         px: [30, 18, 2, -14, -40, -60],
@@ -26765,8 +26695,6 @@
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
         updateMusic(dt);
-        glassK += ((glassOn ? 1 : 0) - glassK) * (1 - Math.exp(-dt * 2.6));
-        gradePass.uniforms.uGlass.value = glassK;
         waterMat.uniforms.uTime.value = t;
         groundMat.uniforms.uTime.value = t;
         sky.material.uniforms.uTime.value = t;
