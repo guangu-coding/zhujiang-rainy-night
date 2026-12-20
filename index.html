@@ -24516,22 +24516,42 @@
         beacon.position.y = 606;
         beacon.userData.beacon = true;
         gztGroup.add(beacon);
-        // 观景平台：腰部到塔冠的几道环形挑台，让塔身有真实的层次
-        const platMat = new MeshBasicMaterial({ color: 5592405, transparent: true, opacity: 0.5, side: DoubleSide });
-        const platEdge = new MeshBasicMaterial({ color: 16763556, transparent: true, opacity: 0.72 });
-        for (const [py, pr, ph] of [[285, 17.4, 2.2], [330, 20.4, 2.6], [420, 28.6, 3.0], [452, 31, 3.4]]) {
-          const plat = new Mesh(new CylinderGeometry(pr, pr, ph, 40, 1, true), platMat);
-          plat.position.y = py;
-          gztGroup.add(plat);
-          const ring = new Mesh(new CylinderGeometry(pr + 0.45, pr + 0.45, 0.38, 40, 1, true), platEdge);
-          ring.position.y = py + ph / 2;
-          gztGroup.add(ring);
+        // 观景平台：腰部到塔冠的几道悬挑环廊，做出真实的层次与发光边沿
+        const deckGlassMat = new MeshBasicMaterial({ color: 0x0e1620, transparent: true, opacity: 0.58, side: DoubleSide });
+        const deckTopMat = new MeshBasicMaterial({ color: 0x2b3542, transparent: true, opacity: 0.88, side: DoubleSide });
+        const deckLowMat = new MeshBasicMaterial({ color: 0x141b24, transparent: true, opacity: 0.8, side: DoubleSide });
+        const deckRimMat = new MeshBasicMaterial({ color: 0xffd9a8, transparent: true, opacity: 0.85 });
+        const deckHairMat = new MeshBasicMaterial({ color: 0x9fc4e0, transparent: true, opacity: 0.3 });
+        for (const [py, pr, ph] of [[288, 17.2, 2.0], [334, 20.6, 2.4], [422, 28.4, 2.8], [452, 31, 3.2]]) {
+          // 下窄上宽的悬挑裙：从塔身里挑出来的环廊，不是套上去的胶带
+          const skirt = new Mesh(new CylinderGeometry(pr, pr * 0.76, ph, 44, 1, true), deckGlassMat);
+          skirt.position.y = py;
+          gztGroup.add(skirt);
+          // 顶面、底面各封一层薄圆盘，从上方看不会穿帮
+          const capTop = new Mesh(new CylinderGeometry(pr, pr, 0.24, 44), deckTopMat);
+          capTop.position.y = py + ph / 2;
+          gztGroup.add(capTop);
+          const capLow = new Mesh(new CylinderGeometry(pr * 0.76, pr * 0.76, 0.2, 44), deckLowMat);
+          capLow.position.y = py - ph / 2;
+          gztGroup.add(capLow);
+          // 边沿灯带：远处只看这一圈暖白也认得出是观景层
+          const rim = new Mesh(new CylinderGeometry(pr + 0.32, pr + 0.32, 0.32, 44, 1, true), deckRimMat);
+          rim.position.y = py + ph / 2 + 0.18;
+          gztGroup.add(rim);
+          // 幕墙上的两道横向细分线
+          for (const ky of [-ph * 0.22, ph * 0.12]) {
+            const hair = new Mesh(new CylinderGeometry(pr * 0.99, pr * 0.95, 0.1, 44, 1, true), deckHairMat);
+            hair.position.y = py + ky;
+            gztGroup.add(hair);
+          }
         }
-        // 塔顶观景球
-        const pod = new Mesh(new SphereGeometry(6.4, 20, 14), new MeshBasicMaterial({ color: 12303291, transparent: true, opacity: 0.45 }));
-        pod.position.y = 470;
-        pod.scale.y = 0.72;
-        gztGroup.add(pod);
+        // 塔冠：从 454 收口到天线底座，接住上面的桅杆
+        const crown = new Mesh(new CylinderGeometry(8, 20, 9, 40, 1, true), deckGlassMat);
+        crown.position.y = 458.5;
+        gztGroup.add(crown);
+        const crownRim = new Mesh(new CylinderGeometry(8.4, 8.4, 0.34, 40, 1, true), deckRimMat);
+        crownRim.position.y = 462.8;
+        gztGroup.add(crownRim);
         for (let i = 0; i < 9; i++) {
           const a = i / 9 * Math.PI * 2;
           const s = new Mesh(
@@ -25000,11 +25020,13 @@
       }
       var boats = [];
       {
-        const hullMat = new MeshBasicMaterial({ color: 1974829 });
-        const deckMat = new MeshBasicMaterial({ color: 2961466 });
-        const winMat = new MeshBasicMaterial({ color: 16757352, transparent: true, opacity: 0.66 });
-        const glowMat = new MeshBasicMaterial({ color: 16764264 });
-        const redMat = new MeshBasicMaterial({ color: 16729156 });
+        const hullMat = new MeshBasicMaterial({ color: 0x1e222d });
+        const hullTrim = new MeshBasicMaterial({ color: 0x4a5560 });
+        const deckMat = new MeshBasicMaterial({ color: 0x2d303a });
+        const deckHi = new MeshBasicMaterial({ color: 0x3a4150 });
+        const winMat = new MeshBasicMaterial({ color: 0xffb268, transparent: true, opacity: 0.84 });
+        const glowMat = new MeshBasicMaterial({ color: 0xffcd68 });
+        const redMat = new MeshBasicMaterial({ color: 0xff4444 });
         for (let b = 0; b < 2; b++) {
           const g = new Group();
           // 主船体
@@ -25024,42 +25046,65 @@
           const stern = new Mesh(sternGeo, hullMat);
           stern.position.set(-20.4, 1.9, 0);
           g.add(stern);
-          // 船舷灯带（两道）
-          for (const sy of [2.9, 0.9]) {
-            for (const sz of [-5.05, 5.05]) {
-              const band = new Mesh(new BoxGeometry(30, 0.14, 0.1), glowMat);
-              band.position.set(-1, sy, sz);
-              g.add(band);
-            }
+          // 水线：一道细浅色腰线，把船体和江水分开
+          for (const sz of [-5.06, 5.06]) {
+            const wl = new Mesh(new BoxGeometry(37, 0.16, 0.06), hullTrim);
+            wl.position.set(-1, 1.5, sz);
+            g.add(wl);
           }
-          // 三层甲板，逐层收窄后退
+          // 舷侧灯带
+          for (const sz of [-5.05, 5.05]) {
+            const band = new Mesh(new BoxGeometry(30, 0.12, 0.08), glowMat);
+            band.position.set(-1, 3.1, sz);
+            g.add(band);
+          }
+          // 三层甲板，逐层收窄后退；窗格按 3.2 米一扇切开，不糊成一条光带
           const decks = [
             { l: 30, w: 9.6, y: 4.5, h: 2.6, cx: -1 },
             { l: 24, w: 8.2, y: 7.1, h: 2.4, cx: -2.5 },
             { l: 15, w: 6.6, y: 9.5, h: 2.2, cx: -5 }
           ];
+          const wins = [];
           for (const d of decks) {
             const body = new Mesh(new BoxGeometry(d.l, d.h, d.w), deckMat);
             body.position.set(d.cx, d.y, 0);
             g.add(body);
-            for (const sz of [-1, 1]) {
-              const win = new Mesh(new BoxGeometry(d.l - 2.2, d.h * 0.5, 0.08), winMat);
-              win.position.set(d.cx, d.y + 0.15, (d.w / 2 + 0.05) * sz);
-              g.add(win);
+            // 甲板顶面收一层浅色地板，远景能读出分层
+            const top = new Mesh(new BoxGeometry(d.l - 0.3, 0.12, d.w - 0.3), deckHi);
+            top.position.set(d.cx, d.y + d.h / 2 + 0.05, 0);
+            g.add(top);
+            const n = Math.max(4, Math.round((d.l - 3) / 3.2));
+            const step = (d.l - 3) / n;
+            for (let i = 0; i < n; i++) {
+              const wx = d.cx - (d.l - 3) / 2 + step * (i + 0.5);
+              for (const sz of [-1, 1]) {
+                wins.push([wx, d.y + 0.12, (d.w / 2 + 0.05) * sz, step * 0.66, d.h * 0.42]);
+              }
             }
             // 甲板前沿栏杆
-            const rail = new Mesh(new BoxGeometry(0.1, 0.7, d.w - 0.4), deckMat);
-            rail.position.set(d.cx + d.l / 2 - 0.3, d.y + d.h / 2 + 0.35, 0);
+            const rail = new Mesh(new BoxGeometry(0.1, 0.7, d.w - 0.4), deckHi);
+            rail.position.set(d.cx + d.l / 2 - 0.3, d.y + d.h / 2 + 0.4, 0);
             g.add(rail);
           }
+          // 两舷窗格合成一个 InstancedMesh，一扇一格
+          const winInst = new InstancedMesh(new BoxGeometry(1, 1, 0.08), winMat, wins.length);
+          const wm = new Matrix4();
+          for (let i = 0; i < wins.length; i++) {
+            const it = wins[i];
+            wm.makeScale(it[3], it[4], 1);
+            wm.setPosition(it[0], it[1], it[2]);
+            winInst.setMatrixAt(i, wm);
+          }
+          winInst.instanceMatrix.needsUpdate = true;
+          g.add(winInst);
           // 顶部半圆顶棚
-          const roofGeo = new CylinderGeometry(3.6, 3.6, 12, 16, 1, false, 0, Math.PI);
+          const roofGeo = new CylinderGeometry(3.6, 3.6, 12, 18, 1, false, 0, Math.PI);
           roofGeo.rotateZ(Math.PI / 2);
-          const roof = new Mesh(roofGeo, deckMat);
+          const roof = new Mesh(roofGeo, deckHi);
           roof.position.set(-5.5, 10.6, 0);
           g.add(roof);
-          // 桅杆、顶灯、尾灯
-          const mast = new Mesh(new CylinderGeometry(0.14, 0.2, 5.4, 6), deckMat);
+          // 桅杆、顶灯、尾灯、首灯
+          const mast = new Mesh(new CylinderGeometry(0.14, 0.2, 5.4, 6), deckHi);
           mast.position.set(-5.5, 15.6, 0);
           g.add(mast);
           const topLight = new Mesh(new SphereGeometry(0.5, 8, 8), glowMat);
@@ -25068,6 +25113,9 @@
           const sternLight = new Mesh(new SphereGeometry(0.38, 6, 6), redMat);
           sternLight.position.set(-21.5, 3.6, 0);
           g.add(sternLight);
+          const bowLight = new Mesh(new SphereGeometry(0.34, 6, 6), glowMat);
+          bowLight.position.set(22.2, 3.2, 0);
+          g.add(bowLight);
           g.position.set(-400 + b * 500, 0, -260 - b * 90);
           g.userData.speed = (b === 0 ? 1 : -1) * 4.5;
           scene.add(g);
