@@ -2,7 +2,8 @@
 
 用 three.js 从零构建的珠江北岸城市夜景，单文件、零依赖、可直接双击打开。
 
-**在线体验**：https://zhujiangxinchen-night-from-peng.traesite.cn
+**在线体验**：https://guangu-coding.github.io/zhujiang-rainy-night/
+（国内备用线路：https://zhujiangxinchen-night-from-peng.traesite.cn）
 
 ![蓝调时刻](docs/shot-bluehour.jpg)
 ![雨夜](docs/shot-rainy-night.jpg)
