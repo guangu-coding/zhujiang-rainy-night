@@ -211,7 +211,6 @@
     opacity:0; transition: opacity 1.8s ease, transform 1.8s ease;
   }
   body.cine .cinecap{ opacity:1; transform:translateX(-50%); }
-  body.ot .cinecap{ opacity:1; transform:translateX(-50%); }
 
   .fpbadge{
     position:fixed; left:50%; bottom:76px; z-index:22; pointer-events:none;
@@ -24516,49 +24515,13 @@
         beacon.position.y = 606;
         beacon.userData.beacon = true;
         gztGroup.add(beacon);
-        // 观景平台：腰部到塔冠的几道悬挑环廊，做出真实的层次与发光边沿
-        const deckGlassMat = new MeshBasicMaterial({ color: 0x0e1620, transparent: true, opacity: 0.58, side: DoubleSide });
-        const deckTopMat = new MeshBasicMaterial({ color: 0x2b3542, transparent: true, opacity: 0.88, side: DoubleSide });
-        const deckLowMat = new MeshBasicMaterial({ color: 0x141b24, transparent: true, opacity: 0.8, side: DoubleSide });
-        const deckRimMat = new MeshBasicMaterial({ color: 0xffd9a8, transparent: true, opacity: 0.85 });
-        const deckHairMat = new MeshBasicMaterial({ color: 0x9fc4e0, transparent: true, opacity: 0.3 });
-        for (const [py, pr, ph] of [[288, 17.2, 2.0], [334, 20.6, 2.4], [422, 28.4, 2.8], [452, 31, 3.2]]) {
-          // 下窄上宽的悬挑裙：从塔身里挑出来的环廊，不是套上去的胶带
-          const skirt = new Mesh(new CylinderGeometry(pr, pr * 0.76, ph, 44, 1, true), deckGlassMat);
-          skirt.position.y = py;
-          gztGroup.add(skirt);
-          // 顶面、底面各封一层薄圆盘，从上方看不会穿帮
-          const capTop = new Mesh(new CylinderGeometry(pr, pr, 0.24, 44), deckTopMat);
-          capTop.position.y = py + ph / 2;
-          gztGroup.add(capTop);
-          const capLow = new Mesh(new CylinderGeometry(pr * 0.76, pr * 0.76, 0.2, 44), deckLowMat);
-          capLow.position.y = py - ph / 2;
-          gztGroup.add(capLow);
-          // 边沿灯带：远处只看这一圈暖白也认得出是观景层
-          const rim = new Mesh(new CylinderGeometry(pr + 0.32, pr + 0.32, 0.32, 44, 1, true), deckRimMat);
-          rim.position.y = py + ph / 2 + 0.18;
-          gztGroup.add(rim);
-          // 幕墙上的两道横向细分线
-          for (const ky of [-ph * 0.22, ph * 0.12]) {
-            const hair = new Mesh(new CylinderGeometry(pr * 0.99, pr * 0.95, 0.1, 44, 1, true), deckHairMat);
-            hair.position.y = py + ky;
-            gztGroup.add(hair);
-          }
-        }
-        // 塔冠：从 454 收口到天线底座，接住上面的桅杆
-        const crown = new Mesh(new CylinderGeometry(8, 20, 9, 40, 1, true), deckGlassMat);
-        crown.position.y = 458.5;
-        gztGroup.add(crown);
-        const crownRim = new Mesh(new CylinderGeometry(8.4, 8.4, 0.34, 40, 1, true), deckRimMat);
-        crownRim.position.y = 462.8;
-        gztGroup.add(crownRim);
         for (let i = 0; i < 9; i++) {
           const a = i / 9 * Math.PI * 2;
           const s = new Mesh(
             new BoxGeometry(14, 3, 14),
             new MeshBasicMaterial({ color: 16763274, transparent: true, opacity: 0.85 })
           );
-          s.position.set(Math.cos(a) * 95, 3, Math.sin(a) * 95);
+          s.position.set(Math.cos(a) * 95, 1.5, Math.sin(a) * 95);
           gztGroup.add(s);
         }
       }
@@ -25025,10 +24988,12 @@
         const deckMat = new MeshBasicMaterial({ color: 0x2d303a });
         const deckHi = new MeshBasicMaterial({ color: 0x3a4150 });
         const winMat = new MeshBasicMaterial({ color: 0xffb268, transparent: true, opacity: 0.84 });
+        const winMat2 = new MeshBasicMaterial({ color: 0xffdcae, transparent: true, opacity: 0.8 });
         const glowMat = new MeshBasicMaterial({ color: 0xffcd68 });
         const redMat = new MeshBasicMaterial({ color: 0xff4444 });
         for (let b = 0; b < 2; b++) {
           const g = new Group();
+          const winMatB = b === 0 ? winMat : winMat2;
           // 主船体
           const hull = new Mesh(new BoxGeometry(38, 3.4, 10), hullMat);
           hull.position.set(-1, 1.9, 0);
@@ -25087,7 +25052,7 @@
             g.add(rail);
           }
           // 两舷窗格合成一个 InstancedMesh，一扇一格
-          const winInst = new InstancedMesh(new BoxGeometry(1, 1, 0.08), winMat, wins.length);
+          const winInst = new InstancedMesh(new BoxGeometry(1, 1, 0.08), winMatB, wins.length);
           const wm = new Matrix4();
           for (let i = 0; i < wins.length; i++) {
             const it = wins[i];
@@ -25117,7 +25082,10 @@
           bowLight.position.set(22.2, 3.2, 0);
           g.add(bowLight);
           g.position.set(-400 + b * 500, 0, -260 - b * 90);
+          // 船头朝行进方向：第二艘往西开，整船转 180°
+          g.rotation.y = b === 0 ? 0 : Math.PI;
           g.userData.speed = (b === 0 ? 1 : -1) * 4.5;
+          g.userData.bob = b * 1.7;
           scene.add(g);
           boats.push(g);
         }
@@ -26878,6 +26846,11 @@
           b.position.x += b.userData.speed * dt;
           if (b.position.x > 900) b.position.x = -900;
           if (b.position.x < -900) b.position.x = 900;
+          // 轻微起伏，船不是贴着水面滑行的方块
+          const ph = t * 0.62 + b.userData.bob;
+          b.position.y = Math.sin(ph) * 0.22;
+          b.rotation.z = Math.sin(ph * 0.8) * 0.006;
+          b.rotation.x = Math.sin(ph * 0.68 + 1.1) * 0.008;
         }
         renderReflection();
         composer.render();
