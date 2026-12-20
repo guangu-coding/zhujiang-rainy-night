@@ -259,7 +259,6 @@
   <div class="brand">珠 江 新 城<span>LIEDE BRIDGE · RAINY NIGHT</span></div>
   <div class="tools">
     <button id="btnSound" title="环境音">♪</button>
-    <button id="btnBgm" title="背景音乐">♫</button>
     <button id="btnShot" title="拍照">◉</button>
     <button id="btnShare" title="分享当前画面">⇗</button>
     <button id="btnIll" title="透视运镜">◫</button>
@@ -283,7 +282,6 @@
     <button data-preset="street">江畔步道</button>
     <span class="sep"></span>
     <button id="btnCine" class="act">电影漫游</button>
-    <button id="btnOne">一镜到底</button>
     <button id="btnTL">延时</button>
     <button id="btnShow" class="show">灯光秀</button>
   </nav>
@@ -24518,6 +24516,22 @@
         beacon.position.y = 606;
         beacon.userData.beacon = true;
         gztGroup.add(beacon);
+        // 观景平台：腰部到塔冠的几道环形挑台，让塔身有真实的层次
+        const platMat = new MeshBasicMaterial({ color: 5592405, transparent: true, opacity: 0.5, side: DoubleSide });
+        const platEdge = new MeshBasicMaterial({ color: 16763556, transparent: true, opacity: 0.72 });
+        for (const [py, pr, ph] of [[285, 17.4, 2.2], [330, 20.4, 2.6], [420, 28.6, 3.0], [452, 31, 3.4]]) {
+          const plat = new Mesh(new CylinderGeometry(pr, pr, ph, 40, 1, true), platMat);
+          plat.position.y = py;
+          gztGroup.add(plat);
+          const ring = new Mesh(new CylinderGeometry(pr + 0.45, pr + 0.45, 0.38, 40, 1, true), platEdge);
+          ring.position.y = py + ph / 2;
+          gztGroup.add(ring);
+        }
+        // 塔顶观景球
+        const pod = new Mesh(new SphereGeometry(6.4, 20, 14), new MeshBasicMaterial({ color: 12303291, transparent: true, opacity: 0.45 }));
+        pod.position.y = 470;
+        pod.scale.y = 0.72;
+        gztGroup.add(pod);
         for (let i = 0; i < 9; i++) {
           const a = i / 9 * Math.PI * 2;
           const s = new Mesh(
@@ -24986,21 +25000,74 @@
       }
       var boats = [];
       {
-        const hullMat = new MeshBasicMaterial({ color: 461584 });
-        const winMat = new MeshBasicMaterial({ color: 16757352, transparent: true, opacity: 0.52 });
+        const hullMat = new MeshBasicMaterial({ color: 1974829 });
+        const deckMat = new MeshBasicMaterial({ color: 2961466 });
+        const winMat = new MeshBasicMaterial({ color: 16757352, transparent: true, opacity: 0.66 });
+        const glowMat = new MeshBasicMaterial({ color: 16764264 });
+        const redMat = new MeshBasicMaterial({ color: 16729156 });
         for (let b = 0; b < 2; b++) {
           const g = new Group();
-          const hull = new Mesh(new BoxGeometry(42, 4, 11), hullMat);
-          hull.position.y = 1.6;
+          // 主船体
+          const hull = new Mesh(new BoxGeometry(38, 3.4, 10), hullMat);
+          hull.position.set(-1, 1.9, 0);
           g.add(hull);
-          for (let d = 0; d < 2; d++) {
-            const w = new Mesh(new BoxGeometry(32 - d * 8, 1.2, 8 - d * 1.4), winMat);
-            w.position.y = 5 + d * 3;
-            g.add(w);
+          // 船首：三棱柱横放，形成尖头
+          const bowGeo = new CylinderGeometry(5.4, 5.4, 3.4, 3, 1);
+          bowGeo.rotateX(Math.PI / 2);
+          const bow = new Mesh(bowGeo, hullMat);
+          bow.rotation.y = Math.PI;
+          bow.position.set(18.4, 1.9, 0);
+          g.add(bow);
+          // 船尾斜切
+          const sternGeo = new CylinderGeometry(4.6, 4.6, 3.4, 3, 1);
+          sternGeo.rotateX(Math.PI / 2);
+          const stern = new Mesh(sternGeo, hullMat);
+          stern.position.set(-20.4, 1.9, 0);
+          g.add(stern);
+          // 船舷灯带（两道）
+          for (const sy of [2.9, 0.9]) {
+            for (const sz of [-5.05, 5.05]) {
+              const band = new Mesh(new BoxGeometry(30, 0.14, 0.1), glowMat);
+              band.position.set(-1, sy, sz);
+              g.add(band);
+            }
           }
-          const mast = new Mesh(new SphereGeometry(0.9, 6, 6), new MeshBasicMaterial({ color: 16777215, fog: false }));
-          mast.position.y = 14;
+          // 三层甲板，逐层收窄后退
+          const decks = [
+            { l: 30, w: 9.6, y: 4.5, h: 2.6, cx: -1 },
+            { l: 24, w: 8.2, y: 7.1, h: 2.4, cx: -2.5 },
+            { l: 15, w: 6.6, y: 9.5, h: 2.2, cx: -5 }
+          ];
+          for (const d of decks) {
+            const body = new Mesh(new BoxGeometry(d.l, d.h, d.w), deckMat);
+            body.position.set(d.cx, d.y, 0);
+            g.add(body);
+            for (const sz of [-1, 1]) {
+              const win = new Mesh(new BoxGeometry(d.l - 2.2, d.h * 0.5, 0.08), winMat);
+              win.position.set(d.cx, d.y + 0.15, (d.w / 2 + 0.05) * sz);
+              g.add(win);
+            }
+            // 甲板前沿栏杆
+            const rail = new Mesh(new BoxGeometry(0.1, 0.7, d.w - 0.4), deckMat);
+            rail.position.set(d.cx + d.l / 2 - 0.3, d.y + d.h / 2 + 0.35, 0);
+            g.add(rail);
+          }
+          // 顶部半圆顶棚
+          const roofGeo = new CylinderGeometry(3.6, 3.6, 12, 16, 1, false, 0, Math.PI);
+          roofGeo.rotateZ(Math.PI / 2);
+          const roof = new Mesh(roofGeo, deckMat);
+          roof.position.set(-5.5, 10.6, 0);
+          g.add(roof);
+          // 桅杆、顶灯、尾灯
+          const mast = new Mesh(new CylinderGeometry(0.14, 0.2, 5.4, 6), deckMat);
+          mast.position.set(-5.5, 15.6, 0);
           g.add(mast);
+          const topLight = new Mesh(new SphereGeometry(0.5, 8, 8), glowMat);
+          topLight.position.set(-5.5, 18.4, 0);
+          g.add(topLight);
+          const sternLight = new Mesh(new SphereGeometry(0.38, 6, 6), redMat);
+          sternLight.position.set(-21.5, 3.6, 0);
+          g.add(sternLight);
           g.position.set(-400 + b * 500, 0, -260 - b * 90);
           g.userData.speed = (b === 0 ? 1 : -1) * 4.5;
           scene.add(g);
@@ -26085,7 +26152,6 @@
         if (k === "escape") {
           if (cine) stopCine(true);
           else if (wx) finishWx();
-          else if (oneTake) stopOneTake();
           else if (FP.on) exitFP(true);
           return;
         }
@@ -26124,15 +26190,10 @@
           toggleShow();
           return;
         }
-        if (b.id === "btnOne") {
-          playOneTake();
-          return;
-        }
         if (b.id === "btnTL") {
           playTimelapse();
           return;
         }
-        if (oneTake) stopOneTake();
         if (cine) stopCine(false);
         if (FP.on) exitFP(false);
         goTo(b.dataset.preset);
@@ -26433,148 +26494,7 @@
         btnSound.classList.toggle("on", audioOn);
         applyAudioLevels();
       });
-      var bgmEl = null;
-      var bgmOn = false;
-      var btnBgm = document.getElementById("btnBgm");
-      function ensureBgm() {
-        if (bgmEl) return bgmEl;
-        bgmEl = new Audio("./bgm.mp3");
-        bgmEl.loop = true;
-        bgmEl.volume = 0;
-        bgmEl.preload = "auto";
-        return bgmEl;
-      }
-      function fadeBgm(to, ms) {
-        if (!bgmEl) return;
-        const t0 = performance.now();
-        const from = bgmEl.volume;
-        const dur = ms || 900;
-        const step = () => {
-          const k = Math.min(1, (performance.now() - t0) / dur);
-          bgmEl.volume = Math.max(0, Math.min(1, from + (to - from) * k));
-          if (k < 1) requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      }
-      btnBgm.addEventListener("click", () => {
-        const el = ensureBgm();
-        bgmOn = !bgmOn;
-        btnBgm.classList.toggle("on", bgmOn);
-        if (bgmOn) {
-          ensureBgmAnalyser();
-          if (bgmCtxA && bgmCtxA.state === "suspended") bgmCtxA.resume();
-          const p = el.play();
-          if (p && p.catch) p.catch(() => {});
-          fadeBgm(0.4, 1400);
-        } else {
-          fadeBgm(0, 700);
-          setTimeout(() => { if (!bgmOn) el.pause(); }, 780);
-        }
-      });
-      // ---- 音乐驱动：读 BGM 低频，让整片楼海跟着鼓点呼吸 ----
-      var bgmCtxA = null, bgmAnalyser = null, bgmBins = null;
-      var beatAvg = 0, beatPulse = 0;
-      function ensureBgmAnalyser() {
-        if (bgmAnalyser) return;
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        try {
-          bgmCtxA = new AC();
-          const node = bgmCtxA.createMediaElementSource(ensureBgm());
-          bgmAnalyser = bgmCtxA.createAnalyser();
-          bgmAnalyser.fftSize = 512;
-          bgmAnalyser.smoothingTimeConstant = 0.7;
-          bgmBins = new Uint8Array(bgmAnalyser.frequencyBinCount);
-          node.connect(bgmAnalyser);
-          bgmAnalyser.connect(bgmCtxA.destination);
-        } catch (err) {
-          bgmAnalyser = null;
-        }
-      }
-      function updateMusic(dt) {
-        if (bgmAnalyser && bgmOn) {
-          if (bgmCtxA && bgmCtxA.state === "suspended") bgmCtxA.resume();
-          bgmAnalyser.getByteFrequencyData(bgmBins);
-          let bass = 0;
-          for (let i = 1; i < 10; i++) bass += bgmBins[i];
-          bass /= 9 * 255;
-          beatAvg += (bass - beatAvg) * Math.min(1, dt * 4.5);
-          const hit = Math.max(0, bass - beatAvg * 1.22);
-          beatPulse = Math.max(beatPulse * Math.exp(-dt * 3.4), Math.min(1, hit * 2.8));
-        } else {
-          beatPulse *= Math.exp(-dt * 4);
-        }
-        U_BEAT.value = beatPulse;
-      }
       var showOn = false;
-      // ---- 一镜到底：贴着水面推到高空 ----
-      var OT = {
-        px: [30, 18, 2, -14, -40, -60],
-        py: [1.6, 2.2, 2.6, 2.9, 20, 96],
-        pz: [120, 40, 6, -2, -20, -40],
-        b: [352, 330, 305, 262, 300, 350],
-        p: [0.03, 0.06, 0.12, 0.16, 0.02, -0.16],
-        f: [62, 58, 56, 48, 50, 52]
-      };
-      function crVal(a, t) {
-        const n = a.length - 1;
-        const x = Math.max(0, Math.min(n - 1e-6, t * n));
-        const i = Math.floor(x);
-        const u = x - i;
-        const p0 = a[Math.max(0, i - 1)];
-        const p1 = a[i];
-        const p2 = a[i + 1];
-        const p3 = a[Math.min(n, i + 2)];
-        const u2 = u * u;
-        const u3 = u2 * u;
-        return 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3);
-      }
-      var oneTake = null;
-      function stopOneTake() {
-        oneTake = null;
-        document.body.classList.remove("ot");
-      }
-      function playOneTake() {
-        if (oneTake) return;
-        if (cine) stopCine(false);
-        if (wx) finishWx();
-        if (FP.on) exitFP(false);
-        tween = null;
-        oneTake = {
-          t: 0,
-          dur: 21,
-          sp: rig.pos.clone(),
-          sb: rig.bearing,
-          spi: rig.pitch,
-          sf: rig.fov
-        };
-        document.body.classList.add("ot");
-        toast("一镜到底 · ESC 退出");
-      }
-      function updateOneTake(dt) {
-        oneTake.t += dt;
-        const k = Math.min(1, oneTake.t / oneTake.dur);
-        const e = k * k * (3 - 2 * k);
-        // 开头 16% 从当前机位融进长镜头，避免硬切
-        const w = Math.min(1, e / 0.16);
-        const ww = w * w * (3 - 2 * w);
-        const tx = crVal(OT.px, e), ty = crVal(OT.py, e), tz = crVal(OT.pz, e);
-        const tb = crVal(OT.b, e), tp = crVal(OT.p, e), tf = crVal(OT.f, e);
-        rig.pos.set(
-          oneTake.sp.x + (tx - oneTake.sp.x) * ww,
-          oneTake.sp.y + (ty - oneTake.sp.y) * ww,
-          oneTake.sp.z + (tz - oneTake.sp.z) * ww
-        );
-        rig.bearing = oneTake.sb + (tb - oneTake.sb) * ww;
-        rig.pitch = oneTake.spi + (tp - oneTake.spi) * ww;
-        rig.fov = oneTake.sf + (tf - oneTake.sf) * ww;
-        applyRig();
-        if (k >= 1) {
-          stopOneTake();
-          setActive("overview");
-        }
-      }
-      document.getElementById("btnOne").addEventListener("click", playOneTake);
       // ---- 延时摄影：时间被压扁，车流和天色一起狂奔 ----
       var tl = null;
       var carBoost = 1;
@@ -26786,10 +26706,6 @@
       var _fc = document.createElement("canvas");
       var _fcx = _fc.getContext("2d", { willReadFrequently: true });
       function updateCamera(dt) {
-        if (oneTake) {
-          updateOneTake(dt);
-          return;
-        }
         if (cine) {
           updateCine(dt);
           return;
@@ -26867,7 +26783,6 @@
         const pix = 2 * Math.tan(camera.fov * Math.PI / 360) / (window.innerHeight * renderer.getPixelRatio());
         for (const m of towerMats) m.uniforms.uPix.value = pix;
         updateShow(dt);
-        updateMusic(dt);
         updateTimelapse(dt);
         updateCityAudio(dt, t);
         waterMat.uniforms.uTime.value = t;
