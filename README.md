@@ -4,9 +4,10 @@
 
 **在线体验**：https://zhujiangxinchen-night-from-peng.traesite.cn
 
-![雨夜](docs/shot-rain-night.png)
-![灯光秀](docs/shot-lightshow.png)
-![黄昏](docs/shot-dusk.png)
+![蓝调时刻](docs/shot-bluehour.jpg)
+![雨夜](docs/shot-rainy-night.jpg)
+![猎德大桥](docs/shot-bridge.jpg)
+![黄昏全景](docs/shot-dusk.png)
 
 ## 功能
 
