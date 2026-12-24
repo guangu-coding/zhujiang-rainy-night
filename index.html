@@ -25319,6 +25319,192 @@
         xmasTree.userData.baseMat = baseMat;
         scene.add(xmasTree);
       }
+      // ---- 圣诞彩蛋：点击江面放烟花（6 发循环复用的 GPU 粒子 + WebAudio 爆响） ----
+      var FX_MAX = 6, FX_PER = 132, FX_TRAIL = 14;
+      var fxGeo = null, fxMat = null, fxClock = 0, fxSlot = 0, fxNext = 0;
+      var _fxV = new Vector3(), _fxD = new Vector3();
+      {
+        const N = FX_MAX * FX_PER;
+        fxGeo = new BufferGeometry();
+        fxGeo.setAttribute("position", new BufferAttribute(new Float32Array(N * 3), 3));
+        fxGeo.setAttribute("aVel", new BufferAttribute(new Float32Array(N * 3), 3));
+        fxGeo.setAttribute("aCol", new BufferAttribute(new Float32Array(N * 3), 3));
+        fxGeo.setAttribute("aT0", new BufferAttribute(new Float32Array(N).fill(-1e4), 1));
+        fxGeo.setAttribute("aLife", new BufferAttribute(new Float32Array(N).fill(1), 1));
+        fxGeo.setAttribute("aSize", new BufferAttribute(new Float32Array(N), 1));
+        fxGeo.setAttribute("aSeed", new BufferAttribute(new Float32Array(N), 1));
+        fxGeo.setAttribute("aDrag", new BufferAttribute(new Float32Array(N).fill(1), 1));
+        fxGeo.setAttribute("aGrav", new BufferAttribute(new Float32Array(N), 1));
+        fxMat = new ShaderMaterial({
+          uniforms: { uTime: { value: 0 }, uPx: { value: 500 } },
+          vertexShader: `
+      attribute vec3 aVel; attribute vec3 aCol;
+      attribute float aT0, aLife, aSize, aSeed, aDrag, aGrav;
+      uniform float uTime, uPx;
+      varying vec3 vCol; varying float vA;
+      void main(){
+        float age = uTime - aT0;
+        float k = age / aLife;
+        if (age < 0.0 || k > 1.0) {
+          vA = 0.0; vCol = vec3(0.0);
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          return;
+        }
+        // 阻力衰减 + 重力下坠：爆开后先快后慢地张开
+        float e = (1.0 - exp(-aDrag * age)) / aDrag;
+        vec3 p = position + aVel * e + vec3(0.0, -0.5 * aGrav * age * age, 0.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float tw = 0.72 + 0.28 * sin(uTime * 46.0 + aSeed * 41.0);
+        vA = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.42, 1.0, k)) * tw;
+        vCol = aCol;
+        gl_PointSize = clamp(aSize * uPx * projectionMatrix[1][1] / max(1.0, -mv.z), 1.0, 96.0);
+      }`,
+          fragmentShader: `
+      varying vec3 vCol; varying float vA;
+      void main(){
+        if (vA <= 0.002) discard;
+        vec2 c = gl_PointCoord - 0.5;
+        float d = dot(c, c) * 4.0;
+        float a = exp(-d * 4.4);
+        gl_FragColor = vec4(vCol * a * 1.55 * vA, 1.0);
+      }`,
+          transparent: true,
+          depthWrite: false,
+          blending: AdditiveBlending,
+          fog: false
+        });
+        const fxPts = new Points(fxGeo, fxMat);
+        fxPts.frustumCulled = false;
+        fxPts.renderOrder = 6;
+        scene.add(fxPts);
+      }
+      function playFireworkSound(px, pz, delay) {
+        if (!audioCtx || !audioOn || !noiseBuf) return;
+        if (audioCtx.state === "suspended") return;
+        const dist = Math.hypot(px - camera.position.x, pz - camera.position.z);
+        const vol = MathUtils.clamp(300 / (dist + 140), 0.22, 1.0);
+        const t0 = audioCtx.currentTime + delay;
+        // 爆响：低通噪声从亮到闷
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuf;
+        const lp = audioCtx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(1200, t0);
+        lp.frequency.exponentialRampToValueAtTime(180, t0 + 0.5);
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime(1e-4, t0);
+        g.gain.linearRampToValueAtTime(0.15 * vol, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(1e-4, t0 + 0.85);
+        src.connect(lp);
+        lp.connect(g);
+        g.connect(audioCtx.destination);
+        src.start(t0, Math.random() * 2.0, 0.95);
+        // 噼啪余响
+        for (let k = 0; k < 5; k++) {
+          const tk = t0 + 0.12 + k * 0.085 + Math.random() * 0.05;
+          const cs = audioCtx.createBufferSource();
+          cs.buffer = noiseBuf;
+          const bp = audioCtx.createBiquadFilter();
+          bp.type = "bandpass";
+          bp.frequency.value = 2200 + Math.random() * 1800;
+          bp.Q.value = 0.9;
+          const cg = audioCtx.createGain();
+          cg.gain.setValueAtTime(1e-4, tk);
+          cg.gain.linearRampToValueAtTime(0.032 * vol, tk + 0.006);
+          cg.gain.exponentialRampToValueAtTime(1e-4, tk + 0.11);
+          cs.connect(bp);
+          bp.connect(cg);
+          cg.connect(audioCtx.destination);
+          cs.start(tk, Math.random() * 2.5, 0.13);
+        }
+      }
+      function spawnFirework(px, pz, dist) {
+        if (!fxGeo) return;
+        const t = fxClock;
+        const base = (fxSlot % FX_MAX) * FX_PER;
+        fxSlot++;
+        const A = fxGeo.attributes;
+        const pos = A.position.array, vel = A.aVel.array, col = A.aCol.array;
+        const t0a = A.aT0.array, life = A.aLife.array, size = A.aSize.array;
+        const seed = A.aSeed.array, drag = A.aDrag.array, grav = A.aGrav.array;
+        // 远近自适应：近处矮一点、小一点；远处高一点、大一点，屏幕上看着差不多大
+        const k = MathUtils.clamp(dist / 260, 0.45, 2.4);
+        const apexY = MathUtils.clamp(dist * 0.24, 18, 58) + Math.random() * 6;
+        const tRise = 0.5 + dist / 1500;
+        const rx = (Math.random() - 0.5) * 10 * k, rz = (Math.random() - 0.5) * 10 * k;
+        const ax = px + rx, ay = apexY, az = pz + rz;
+        let i = base;
+        // 1) 升空拖尾：沿直线从水面爬到顶点，头亮尾淡
+        for (let j = 0; j <= FX_TRAIL; j++) {
+          const f = j / FX_TRAIL;
+          pos[i * 3] = px + rx * f * f;
+          pos[i * 3 + 1] = 0.4 + (ay - 0.4) * f;
+          pos[i * 3 + 2] = pz + rz * f * f;
+          vel[i * 3] = 0; vel[i * 3 + 1] = 3.2; vel[i * 3 + 2] = 0;
+          col[i * 3] = 1.0; col[i * 3 + 1] = 0.74; col[i * 3 + 2] = 0.44;
+          t0a[i] = t + tRise * f;
+          life[i] = 0.26 + 0.14 * f;
+          size[i] = (j === FX_TRAIL ? 4.0 : 2.4 + f * 1.2) * k;
+          seed[i] = Math.random(); drag[i] = 0.5; grav[i] = 0;
+          i++;
+        }
+        // 2) 爆散：球面均匀分布，外层双色 + 内层白金色小星
+        const pal = [[1.0, 0.70, 0.28], [1.0, 0.28, 0.16], [1.0, 0.88, 0.66], [1.0, 0.46, 0.30], [0.70, 0.86, 1.0]];
+        const cA = pal[(Math.random() * pal.length) | 0];
+        const cB = pal[(Math.random() * pal.length) | 0];
+        const BURST = FX_PER - FX_TRAIL - 2;
+        const speed = MathUtils.clamp(dist * 0.135, 11, 46);
+        const ga = Math.PI * (3 - Math.sqrt(5));
+        for (let j = 0; j < BURST; j++) {
+          const yy = 1 - (j / (BURST - 1)) * 2;
+          const rr = Math.sqrt(Math.max(0, 1 - yy * yy));
+          const th = ga * j;
+          const inner = j % 4 === 0;
+          const sp = inner ? speed * (0.40 + Math.random() * 0.18) : speed * (0.84 + Math.random() * 0.26);
+          pos[i * 3] = ax; pos[i * 3 + 1] = ay; pos[i * 3 + 2] = az;
+          vel[i * 3] = Math.cos(th) * rr * sp;
+          vel[i * 3 + 1] = yy * sp + speed * 0.06;
+          vel[i * 3 + 2] = Math.sin(th) * rr * sp;
+          const cc = inner ? null : (j % 2 ? cA : cB);
+          col[i * 3] = inner ? 1.0 : cc[0];
+          col[i * 3 + 1] = inner ? 0.94 : cc[1];
+          col[i * 3 + 2] = inner ? 0.82 : cc[2];
+          t0a[i] = t + tRise + Math.random() * 0.02;
+          life[i] = inner ? 1.25 + Math.random() * 0.4 : 1.55 + Math.random() * 0.65;
+          size[i] = (inner ? 1.5 + Math.random() * 0.8 : 2.5 + Math.random() * 1.5) * k;
+          seed[i] = Math.random();
+          drag[i] = inner ? 2.3 : 1.75;
+          grav[i] = inner ? 6.2 : 4.2;
+          i++;
+        }
+        // 3) 爆心闪光
+        pos[i * 3] = ax; pos[i * 3 + 1] = ay; pos[i * 3 + 2] = az;
+        vel[i * 3] = 0; vel[i * 3 + 1] = 0; vel[i * 3 + 2] = 0;
+        col[i * 3] = 1.0; col[i * 3 + 1] = 0.88; col[i * 3 + 2] = 0.66;
+        t0a[i] = t + tRise; life[i] = 0.32; size[i] = 17 * k;
+        seed[i] = 0.5; drag[i] = 1; grav[i] = 0;
+        for (const name in A) A[name].needsUpdate = true;
+        playFireworkSound(px, pz, tRise);
+      }
+      function tryFireworkAt(cx, cy) {
+        if (!fxMat || performance.now() < fxNext) return;
+        const rect = renderer.domElement.getBoundingClientRect();
+        const nx = ((cx - rect.left) / rect.width) * 2 - 1;
+        const ny = -((cy - rect.top) / rect.height) * 2 + 1;
+        _fxV.set(nx, ny, 0.5).unproject(camera);
+        _fxD.copy(_fxV).sub(camera.position).normalize();
+        if (_fxD.y > -0.03) return;
+        const dist = -camera.position.y / _fxD.y;
+        if (dist < 28 || dist > 1400) return;
+        const px = camera.position.x + _fxD.x * dist;
+        const pz = camera.position.z + _fxD.z * dist;
+        // 只认江面：南岸步道 z>-4，北岸 z<-450
+        if (pz > -6 || pz < -444 || Math.abs(px) > 900) return;
+        fxNext = performance.now() + 180;
+        spawnFirework(px, pz, dist);
+      }
       var boats = [];
       {
         const hullMat = new MeshBasicMaterial({ color: 0x242a36 });
@@ -25906,6 +26092,49 @@
           o.stop(now + dur + 0.06);
         }
       }
+      // 入场声：黑场里一声相机快门 + 缓缓推起的风声，穿越机起飞时最响，场景亮起后收掉
+      function playIntroCine() {
+        if (!audioCtx || !audioOn || !noiseBuf) return;
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const t0 = audioCtx.currentTime + 0.03;
+        // 快门：两下极短的带通噪声，一前一后像反光板抬起又落下
+        for (const [dt, f, amp] of [[0, 2700, 0.10], [0.07, 1700, 0.07]]) {
+          const src = audioCtx.createBufferSource();
+          src.buffer = noiseBuf;
+          const bp = audioCtx.createBiquadFilter();
+          bp.type = "bandpass";
+          bp.frequency.value = f;
+          bp.Q.value = 1.4;
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(1e-4, t0 + dt);
+          g.gain.linearRampToValueAtTime(amp, t0 + dt + 0.004);
+          g.gain.exponentialRampToValueAtTime(1e-4, t0 + dt + 0.055);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(audioCtx.destination);
+          src.start(t0 + dt, Math.random() * 2.4, 0.08);
+        }
+        // 风声：带通中心从闷到亮再回落，音量跟着穿越机起飞推满后收掉
+        const ws = audioCtx.createBufferSource();
+        ws.buffer = noiseBuf;
+        ws.loop = true;
+        const bp = audioCtx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.Q.value = 0.75;
+        bp.frequency.setValueAtTime(240, t0);
+        bp.frequency.exponentialRampToValueAtTime(900, t0 + 3.5);
+        bp.frequency.exponentialRampToValueAtTime(460, t0 + 5.4);
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime(1e-4, t0);
+        g.gain.linearRampToValueAtTime(0.028, t0 + 1.3);
+        g.gain.linearRampToValueAtTime(0.075, t0 + 3.5);
+        g.gain.exponentialRampToValueAtTime(1e-4, t0 + 5.6);
+        ws.connect(bp);
+        bp.connect(g);
+        g.connect(audioCtx.destination);
+        ws.start(t0);
+        ws.stop(t0 + 5.8);
+      }
       function applyXmas(k) {
         for (const r of rainLayers) {
           const u = r.material.uniforms;
@@ -26002,15 +26231,16 @@
         { p: [105, 84, -415], l: [112, 78, -360], s: 158, f: 85 },
         { p: [112, 78, -330], l: [112, 78, -295], s: 150, f: 86 },
         { p: [112, 78, -295], l: [112, 77, -240], s: 148, f: 86 },
-        { p: [112, 76, -235], l: [100, 60, -168], s: 145, f: 84 },
-        { p: [100, 60, -168], l: [76, 38, -112], s: 138, f: 80 },
-        { p: [76, 38, -112], l: [44, 20, -72], s: 128, f: 76 },
-        { p: [44, 20, -72], l: [24, 11, -40], s: 112, f: 72 },
-        { p: [20, 9, -32], l: [0, 8, -18], s: 92, f: 68 },
-        { p: [16, 6, -14], l: [-42.4, 13, -24.5], s: 72, f: 64 },
-        { p: [0, 2.8, 0], l: [-42.4, 13, -24.5], s: 50, f: 60 }
+        // 收尾：出洞后大半径右转下降，视线在 3.5s 里匀速转到终点方向（不再在最后 0.3s 猛甩）
+        { p: [112, 74, -232], l: [104, 66, -176], s: 140, f: 84 },
+        { p: [102, 56, -170], l: [70, 44, -118], s: 128, f: 80 },
+        { p: [78, 34, -108], l: [24, 26, -62], s: 112, f: 76 },
+        { p: [46, 18, -56], l: [-14, 18, -34], s: 92, f: 72 },
+        { p: [22, 9, -26], l: [-34, 15, -28], s: 64, f: 67 },
+        { p: [8, 4.6, -9], l: [-42.4, 13, -24.5], s: 36, f: 63 },
+        { p: [0, 2.8, 0], l: [-42.4, 13, -24.5], s: 14, f: 60 }
       ];
-      var FLIGHT_DUR = 11.2;
+      var FLIGHT_DUR = 12.0;
       function flightTimes() {
         const K = FLIGHT_KEYS, d = [];
         let total = 0;
@@ -26063,14 +26293,22 @@
         endXseq();
         setActive("street");
       }
+      // 收尾缓动：最后 1.6s 把时间进度重映射（q + q² - q³），速度平滑衰减到 0，落位时不再急停
+      var X_EASE = 1.6;
+      function easeFlightT(t, dur) {
+        const T0 = dur - X_EASE;
+        if (t <= T0) return t;
+        const q = Math.min(1, (t - T0) / X_EASE);
+        return T0 + X_EASE * q * (1 + q - q * q);
+      }
       function updateXint(dt, init) {
         const t = Math.min((performance.now() - xint.t0) / 1000, xint.dur);
-        const s = sampleFlight(t, xint.times);
+        const s = sampleFlight(easeFlightT(t, xint.dur), xint.times);
         camera.position.set(s.x, s.y, s.z);
         camera.up.set(0, 1, 0);
         camera.lookAt(s.lx, s.ly, s.lz);
         // 转向速率 → 自动滚转（转弯时自然压坡度，像真机一样）
-        const s2 = sampleFlight(Math.min(t + 0.06, xint.dur), xint.times);
+        const s2 = sampleFlight(easeFlightT(Math.min(t + 0.06, xint.dur), xint.dur), xint.times);
         const y1 = Math.atan2(s.lx - s.x, -(s.lz - s.z));
         const y2 = Math.atan2(s2.lx - s2.x, -(s2.lz - s2.z));
         let dy = y2 - y1;
@@ -26079,9 +26317,10 @@
         const rollT = MathUtils.clamp(-(dy / 0.06) * 0.24, -0.62, 0.62);
         if (init) xint.roll = rollT;
         xint.roll += (rollT - xint.roll) * (1 - Math.exp(-dt * 9));
-        // 机身微抖：高速穿越机不会像轨道一样稳
-        const jit = Math.sin(t * 31.0) * 0.0034 + Math.sin(t * 17.3 + 1.1) * 0.0026;
-        camera.rotateZ(xint.roll + jit);
+        // 机身微抖：高速穿越机不会像轨道一样稳；最后 0.7s 抖动收掉，稳稳悬停落位
+        const settle = MathUtils.clamp((xint.dur - t) / 0.7, 0, 1);
+        const jit = (Math.sin(t * 31.0) * 0.0034 + Math.sin(t * 17.3 + 1.1) * 0.0026) * settle;
+        camera.rotateZ((xint.roll + jit) * settle);
         camera.fov = s.fov;
         camera.updateProjectionMatrix();
         if (t >= xint.dur) finishXint();
@@ -26109,7 +26348,7 @@
           }
           sn.innerHTML = h;
         }
-        xseq = { t0: performance.now(), ov: ov, tt: tt, line: ov.querySelector(".line"), flying: false };
+        xseq = { t0: performance.now(), ov: ov, tt: tt, line: ov.querySelector(".line"), flying: false, belled: false };
       }
       function endXseq() {
         if (!xseq) return;
@@ -26134,6 +26373,11 @@
         xseq.tt.style.opacity = ttOp.toFixed(3);
         xseq.tt.style.transform = "translateY(" + ((1 - ttOp) * 12).toFixed(1) + "px) scale(" + (0.985 + ttOp * 0.015).toFixed(4) + ")";
         xseq.line.style.width = (Math.min(320, window.innerWidth * 0.5) * Math.min(1, Math.max(0, (e - 900) / 1700))).toFixed(0) + "px";
+        // 标题开始淡入的瞬间敲一声钟
+        if (!xseq.belled && e >= 520) {
+          xseq.belled = true;
+          ringBell();
+        }
         if (!xseq.flying && e >= 3620) {
           xseq.flying = true;
           startXmasFlight();
@@ -26683,6 +26927,7 @@
         setActive(null);
         activeKey = null;
       }
+      var clickCand = null;
       var dragging = false;
       var lastX = 0;
       var lastY = 0;
@@ -26702,6 +26947,7 @@
           pinchDist = ptrDist();
           pinchFov = FP.on ? FP.fov : rig.fov;
           dragging = false;
+          clickCand = null;
           tween = null;
           return;
         }
@@ -26712,6 +26958,7 @@
           return;
         }
         if (wx) return;
+        clickCand = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, ok: !FP.on && !xint && xmasOn };
         dragging = true;
         lastX = e.clientX;
         lastY = e.clientY;
@@ -26721,6 +26968,7 @@
       });
       renderer.domElement.addEventListener("pointermove", (e) => {
         if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (clickCand && !clickCand.moved && Math.hypot(e.clientX - clickCand.x, e.clientY - clickCand.y) > 6) clickCand.moved = true;
         if (ptrs.size >= 2) {
           const d = ptrDist();
           if (pinchDist > 1 && d > 1) {
@@ -26751,6 +26999,14 @@
         ptrs.delete(e.pointerId);
         if (ptrs.size < 2) pinchDist = 0;
         if (ptrs.size === 0) dragging = false;
+        if (clickCand && ptrs.size === 0) {
+          const c = clickCand;
+          clickCand = null;
+          // 圣诞模式下的「原地一点」：在江面落点放一发烟花
+          if (e.type === "pointerup" && c.ok && !c.moved && performance.now() - c.t < 420 && xmasOn && !FP.on && !xint && !cine && !wx) {
+            tryFireworkAt(c.x, c.y);
+          }
+        }
       }
       addEventListener("pointerup", endPtr);
       addEventListener("pointercancel", endPtr);
@@ -26879,8 +27135,9 @@
           xmasOn = !xmasOn;
           if (xmasOn) {
             bellTimer = 0;
-            bellNext = 2.6;
+            bellNext = 16;
             playXmasIntro();
+            playIntroCine();
           } else {
             if (xint) finishXint();
             endXseq();
@@ -27525,6 +27782,11 @@
         const cableM = bridge.userData.cableMat;
         if (cableM) cableM.uniforms.uTime.value = t;
         if (xmasTree) xmasTree.userData.shellMat.uniforms.uTime.value = t;
+        fxClock = t;
+        if (fxMat) {
+          fxMat.uniforms.uTime.value = t;
+          fxMat.uniforms.uPx.value = window.innerHeight * renderer.getPixelRatio() * 0.5;
+        }
         if (xmasOn) {
           bellTimer += dt;
           if (bellTimer > bellNext) {
