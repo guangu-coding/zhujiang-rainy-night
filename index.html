@@ -130,6 +130,10 @@
     color:#ffe0bd; background:rgba(255,170,90,.18);
     box-shadow: inset 0 0 0 1px rgba(255,190,130,.28);
   }
+  .wxctl button.on[data-wx=xmas]{
+    color:#ffe6cf; background:rgba(255,110,80,.20);
+    box-shadow: inset 0 0 0 1px rgba(255,160,120,.34);
+  }
 
   /* ---- 载入 ---- */
   .loader{
@@ -314,6 +318,7 @@
   <div class="wxctl" id="wxctl">
     <button data-wx="rain" class="on">雨夜</button>
     <button data-wx="dusk">黄昏</button>
+    <button data-wx="xmas">圣诞</button>
   </div>
   <div class="rainctl" id="rainctl">
     <span>雨量</span>
@@ -24605,6 +24610,11 @@
           gztGroup.add(s);
         }
       }
+      var xmasOn = false;
+      var xmasK = 0;
+      var _xmRed = new Color(0xff3b30);
+      var _xmGold = new Color(0xffd47c);
+      var _xmSnow = new Color(0xe8f0fb);
       var GZT_PAL = [3135743, 8020991, 16732112, 16757322, 3407810, 4826879].map((h) => new Color(h));
       var _gztNow = new Color();
       var _gztAlt = new Color();
@@ -24620,6 +24630,11 @@
         _gztNow.copy(GZT_PAL[i0]).lerp(GZT_PAL[i1], f);
         _gztNow.multiplyScalar(1 + 0.42 * duskK + 0.62 * showK);
         _gztAlt.copy(_gztNow).lerp(_white, 0.22);
+        // 圣诞：整塔切成红金，斜交线保留冷暖差就不至于死板
+        if (xmasK > 0.002) {
+          _gztNow.lerp(_xmRed, xmasK * 0.92);
+          _gztAlt.lerp(_xmGold, xmasK * 0.92);
+        }
         lat.uniforms.uC1.value.copy(_gztNow);
         lat.uniforms.uC2.value.copy(_gztAlt);
         core.uniforms.uC2.value.copy(_gztNow);
@@ -25010,24 +25025,46 @@
             bridge.add(s);
           }
         }
-        const cablePts = [];
+        const cablePts = [], cableT = [], cablePh = [];
         for (let side = -1; side <= 1; side += 2) {
           for (let i = 0; i < 22; i++) {
             const t = i / 21;
             const yTop = 118 - t * 30;
             const zDeck = -300 - 210 + t * 420;
             cablePts.push(0 + side * 11, yTop, -300, 0 + side * 11, 28, zDeck);
+            cableT.push(0, 1);
+            cablePh.push(t * 2.3, t * 2.3);
           }
         }
         const cg = new BufferGeometry();
         cg.setAttribute("position", new Float32BufferAttribute(cablePts, 3));
-        bridge.add(new LineSegments(cg, new LineBasicMaterial({
-          color: 16767400,
+        cg.setAttribute("aT", new Float32BufferAttribute(cableT, 1));
+        cg.setAttribute("aPh", new Float32BufferAttribute(cablePh, 1));
+        // 索面：平时是一层暖白；圣诞时一束光沿索从塔顶往桥面跑
+        bridge.userData.cableMat = new ShaderMaterial({
+          uniforms: { uTime: { value: 0 }, uXmas: { value: 0 } },
+          vertexShader: `
+    attribute float aT, aPh;
+    varying float vT, vPh;
+    void main(){
+      vT = aT; vPh = aPh;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+          fragmentShader: `
+    uniform float uTime, uXmas;
+    varying float vT, vPh;
+    void main(){
+      vec3 base = vec3(1.0, 0.838, 0.658);
+      float s = fract(vT * 1.35 - uTime * 0.42 + vPh);
+      float spark = smoothstep(0.72, 0.94, s) * (1.0 - smoothstep(0.94, 1.0, s)) * uXmas;
+      vec3 col = mix(base, vec3(1.0, 0.66, 0.38), uXmas) + vec3(1.0, 0.86, 0.6) * spark * 1.9;
+      gl_FragColor = vec4(col, 0.75);
+    }`,
           transparent: true,
-          opacity: 0.75,
-          fog: true,
+          depthWrite: false,
           blending: AdditiveBlending
-        })));
+        });
+        bridge.add(new LineSegments(cg, bridge.userData.cableMat));
         const carGeo = new BoxGeometry(2.0, 1.25, 4.6);
         const carMatA = new MeshBasicMaterial({ color: 0xb9c3cd, fog: true });
         const carMatB = new MeshBasicMaterial({ color: 0x7b848f, fog: true });
@@ -25090,6 +25127,62 @@
           bridge.add(tr);
           c.userData.trail = tr;
         }
+      }
+      // 江面圣诞光树：纯点云，水面镜像会把它对折成完整的树
+      var xmasTree = null;
+      {
+        const H = 120, R = 34, N = 2200;
+        const pts = [], cols = [];
+        const cWarm = new Color(0xfff0d2), cGold = new Color(0xffc978);
+        const cRed = new Color(0xff6a52), cGreen = new Color(0x66e0a0);
+        const tc = new Color();
+        for (let i = 0; i < N; i++) {
+          const u = Math.pow(i / N, 0.82);
+          const y = u * H;
+          const r = R * (1 - u) * (0.86 + rnd() * 0.24);
+          const a = i * 2.399963 + u * 5.2;
+          pts.push(Math.cos(a) * r, y + 0.4, Math.sin(a) * r);
+          const q = rnd();
+          if (q < 0.66) tc.copy(cWarm);
+          else if (q < 0.86) tc.copy(cGold);
+          else if (q < 0.95) tc.copy(cRed);
+          else tc.copy(cGreen);
+          const f = 0.55 + rnd() * 0.45;
+          cols.push(tc.r * f, tc.g * f, tc.b * f);
+        }
+        for (let i = 0; i < 60; i++) {
+          const a = rnd() * Math.PI * 2, rr = rnd() * 1.7;
+          pts.push(Math.cos(a) * rr, H + 2.4 + rnd() * 1.5, Math.sin(a) * rr);
+          cols.push(1.0, 0.93, 0.74);
+        }
+        const tg = new BufferGeometry();
+        tg.setAttribute("position", new Float32BufferAttribute(pts, 3));
+        tg.setAttribute("color", new Float32BufferAttribute(cols, 3));
+        const tcv = document.createElement("canvas");
+        tcv.width = tcv.height = 64;
+        const tg2 = tcv.getContext("2d");
+        const tgr = tg2.createRadialGradient(32, 32, 0, 32, 32, 32);
+        tgr.addColorStop(0, "rgba(255,255,255,1)");
+        tgr.addColorStop(0.35, "rgba(255,242,220,0.55)");
+        tgr.addColorStop(1, "rgba(255,220,170,0)");
+        tg2.fillStyle = tgr;
+        tg2.fillRect(0, 0, 64, 64);
+        const ttex = new CanvasTexture(tcv);
+        ttex.colorSpace = SRGBColorSpace;
+        xmasTree = new Points(tg, new PointsMaterial({
+          map: ttex,
+          size: 2.6,
+          sizeAttenuation: true,
+          transparent: true,
+          opacity: 0,
+          vertexColors: true,
+          blending: AdditiveBlending,
+          depthWrite: false,
+          fog: true
+        }));
+        xmasTree.position.set(-420, 0, -215);
+        xmasTree.visible = false;
+        scene.add(xmasTree);
       }
       var boats = [];
       {
@@ -25566,28 +25659,30 @@
       // 步道小人已移除
       var rainShader = {
         vertex: `
-    uniform float uTime, uHeight, uRadius, uWind;
+    uniform float uTime, uHeight, uRadius, uWind, uSnow;
     uniform vec3 uCam;
     attribute vec3 aBase;
     attribute float aSpeed, aLen, aEnd;
     varying float vA;
     void main(){
       vec3 p = aBase;
-      float y = mod(p.y - uTime * aSpeed, uHeight);
+      // 雪：落速压到两成，加横向摆动，雨丝就收成飘的雪片
+      float y = mod(p.y - uTime * aSpeed * mix(1.0, 0.18, uSnow), uHeight);
       p.y = y;
-      float x = mod(p.x + uWind * uTime * 0.35 + uRadius, uRadius * 2.0) - uRadius;
+      float sway = sin(uTime * 1.25 + p.z * 0.11 + p.y * 0.06) * 4.6 * uSnow;
+      float x = mod(p.x + uWind * uTime * 0.35 * (1.0 - uSnow * 0.7) + uRadius + sway, uRadius * 2.0) - uRadius;
 
       vec3 world = vec3(uCam.x + x, uCam.y - uHeight * 0.38 + p.y, uCam.z + p.z);
-      if (aEnd > 0.5) world += vec3(uWind * 0.16, -aLen, 0.0);
+      if (aEnd > 0.5) world += vec3(uWind * 0.16 * (1.0 - uSnow * 0.9), -aLen * (1.0 - 0.8 * uSnow), 0.0);
 
       vA = smoothstep(0.0, 5.0, y) * smoothstep(uHeight, uHeight - 8.0, y);
       gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
     }`,
         fragment: `
     uniform vec3 uColor;
-    uniform float uOpacity;
+    uniform float uOpacity, uSnow;
     varying float vA;
-    void main(){ gl_FragColor = vec4(uColor, uOpacity * vA); }`
+    void main(){ gl_FragColor = vec4(uColor, uOpacity * vA * (1.0 + 1.1 * uSnow)); }`
       };
       var rainLayers = [];
       function addRain({ count, radius, height, len, speed, opacity, color }) {
@@ -25631,7 +25726,8 @@
             uWind: { value: 1.1 },
             uCam: { value: new Vector3() },
             uColor: { value: new Color(color) },
-            uOpacity: { value: opacity }
+            uOpacity: { value: opacity },
+            uSnow: { value: 0 }
           },
           vertexShader: rainShader.vertex,
           fragmentShader: rainShader.fragment
@@ -25645,10 +25741,49 @@
       addRain({ count: Math.round(1500 * RQ), radius: 26, height: 38, len: 1.35, speed: 26, opacity: 0.16, color: 12177379 });
       addRain({ count: Math.round(2200 * RQ), radius: 70, height: 56, len: 0.95, speed: 20, opacity: 0.1, color: 11059414 });
       addRain({ count: Math.round(1600 * RQ), radius: 170, height: 90, len: 0.55, speed: 14, opacity: 0.055, color: 9677503 });
-      for (const r of rainLayers) r.userData.baseOpacity = r.material.uniforms.uOpacity.value;
+      for (const r of rainLayers) {
+        r.userData.baseOpacity = r.material.uniforms.uOpacity.value;
+        r.userData.baseColor = r.material.uniforms.uColor.value.clone();
+      }
       var rainLevel = 0.55;
       var rainGate = 1;
       var curRainE = 0;
+      var bellTimer = 0;
+      var bellNext = 2.4;
+      // 钟声：几个正弦分音叠一个指数衰减包络，够像教堂钟
+      function ringBell() {
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const out = audioCtx.createGain();
+        out.gain.value = 0.14;
+        out.connect(audioCtx.destination);
+        for (const [mul, amp, dur] of [[1, 1.0, 3.6], [2.02, 0.46, 2.3], [2.98, 0.24, 1.7], [4.16, 0.12, 1.2]]) {
+          const o = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          o.type = "sine";
+          o.frequency.value = 392 * mul;
+          g.gain.setValueAtTime(1e-4, now);
+          g.gain.exponentialRampToValueAtTime(amp, now + 0.014);
+          g.gain.exponentialRampToValueAtTime(1e-4, now + dur);
+          o.connect(g);
+          g.connect(out);
+          o.start(now);
+          o.stop(now + dur + 0.06);
+        }
+      }
+      function applyXmas(k) {
+        for (const r of rainLayers) {
+          const u = r.material.uniforms;
+          u.uSnow.value = k;
+          u.uColor.value.copy(r.userData.baseColor).lerp(_xmSnow, k);
+        }
+        const cm = bridge.userData.cableMat;
+        if (cm) cm.uniforms.uXmas.value = k;
+        if (xmasTree) {
+          xmasTree.visible = k > 0.01;
+          xmasTree.material.opacity = k * 0.95;
+        }
+      }
       var rig = { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.2, fov: 60 };
       var rigTarget = { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.2, fov: 60 };
       var PRESETS = {
@@ -26141,9 +26276,13 @@
         renderer.toneMappingExposure = 1.08 - 0.2 * k;
       }
       function setWeatherUI() {
-        document.querySelectorAll("#wxctl button").forEach((b) => b.classList.toggle("on", b.dataset.wx === weather));
+        document.querySelectorAll("#wxctl button").forEach((b) => {
+          b.classList.toggle("on", b.dataset.wx === "xmas" ? xmasOn : b.dataset.wx === weather);
+        });
         document.getElementById("rainctl").classList.toggle("dim", weather === "dusk");
-        document.querySelector(".brand span").textContent = weather === "dusk" ? "LIEDE BRIDGE \xB7 BLUE HOUR" : "LIEDE BRIDGE \xB7 RAINY NIGHT";
+        document.querySelector(".brand span").textContent = weather === "dusk"
+          ? "LIEDE BRIDGE \xB7 BLUE HOUR"
+          : (xmasOn ? "LIEDE BRIDGE \xB7 CHRISTMAS EVE" : "LIEDE BRIDGE \xB7 RAINY NIGHT");
       }
       function startWeather(target) {
         if (wx || weather === target) return;
@@ -26423,6 +26562,19 @@
         if (!b || wx) return;
         hideHint();
         ensureAudio();
+        if (b.dataset.wx === "xmas") {
+          xmasOn = !xmasOn;
+          if (xmasOn) {
+            bellTimer = 0;
+            bellNext = 1.6;
+          }
+          setWeatherUI();
+          return;
+        }
+        if (xmasOn) {
+          xmasOn = false;
+          setWeatherUI();
+        }
         startWeather(b.dataset.wx);
       });
       var rainRange = document.getElementById("rainRange");
@@ -27044,6 +27196,18 @@
           const mat = r.material;
           mat.uniforms.uTime.value = t;
           mat.uniforms.uCam.value.copy(camera.position);
+        }
+        xmasK += ((xmasOn ? 1 : 0) - xmasK) * (1 - Math.exp(-dt * 1.5));
+        applyXmas(xmasK);
+        const cableM = bridge.userData.cableMat;
+        if (cableM) cableM.uniforms.uTime.value = t;
+        if (xmasOn) {
+          bellTimer += dt;
+          if (bellTimer > bellNext) {
+            bellTimer = 0;
+            bellNext = 20 + Math.random() * 18;
+            ringBell();
+          }
         }
         const beaconMesh = gztGroup.children.find((c) => c.userData.beacon);
         if (beaconMesh) {
