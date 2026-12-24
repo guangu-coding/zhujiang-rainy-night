@@ -13,14 +13,14 @@
     --line: rgba(255,255,255,.14);
   }
   *{ box-sizing: border-box; }
-  html,body{ margin:0; height:100%; background:#05070d; overflow:hidden; }
+  html,body{ margin:0; height:100%; background:#05070d; overflow:hidden; overscroll-behavior:none; -webkit-tap-highlight-color:transparent; }
   body{
     font-family: "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
     user-select: none;
   }
-  canvas{ display:block; }
+  canvas{ display:block; touch-action:none; }
 
   /* ---- HUD ---- */
   .hud{ position:fixed; inset:0; pointer-events:none; z-index:10; }
@@ -143,6 +143,10 @@
     font-size:20px; letter-spacing:.6em; font-weight:300;
     color:rgba(233,240,247,.9); padding-left:.6em;
   }
+  .lsub{
+    margin-top:-8px; font-size:11px; line-height:1.9; letter-spacing:.16em;
+    color:rgba(233,240,247,.42); text-align:center;
+  }
   .ripple{
     width:60px; height:60px; border-radius:50%;
     border:1px solid rgba(160,200,240,.5);
@@ -240,14 +244,31 @@
   .dock button.show.on{ background:rgba(120,200,255,.16); color:#fff; }
 
   @media (max-width: 720px){
-    .dock{ bottom:14px; gap:2px; padding:4px; }
-    .dock button{ padding:8px 9px; font-size:10.5px; letter-spacing:.04em; }
+    /* 底栏改用横向滚动：按钮多的时候不再被屏幕右边截断 */
+    .dock{
+      bottom:14px; gap:0; padding:4px;
+      max-width:calc(100vw - 20px); overflow-x:auto;
+      justify-content:flex-start;
+      scrollbar-width:none; -webkit-overflow-scrolling:touch;
+    }
+    .dock::-webkit-scrollbar{ display:none; }
+    .dock button{ padding:7px 6px; font-size:9.5px; letter-spacing:0; }
+    .dock button.act::before, .dock button.show::before{ display:none; }
     .dock .sep{ margin:0 2px; }
     .brand{ font-size:12px; left:16px; top:16px; }
-    .hint{ display:none; }
-    .wxctl{ right:14px; top:60px; padding:3px; }
+    /* 英文副标题在窄屏会和右上角图标撞在一起，直接收起来 */
+    .brand span{ display:none; }
+    .tools{ right:14px; top:16px; gap:6px; }
+    .tools button{ width:32px; height:32px; font-size:12px; }
+    /* 触屏提示：手机更需要它，改成居中压在底栏上方 */
+    .hint{
+      display:block; left:50%; bottom:calc(14px + 52px);
+      transform:translateX(-50%);
+      font-size:9.5px; letter-spacing:.14em; white-space:nowrap;
+    }
+    .wxctl{ right:14px; top:58px; padding:3px; }
     .wxctl button{ padding:5px 9px; font-size:9.5px; letter-spacing:.1em; }
-    .rainctl{ right:14px; top:102px; padding:6px 10px; gap:8px; }
+    .rainctl{ right:14px; top:100px; padding:6px 10px; gap:8px; }
     .rainctl input[type=range]{ width:64px; }
   }
 </style>
@@ -299,6 +320,7 @@
 <div class="loader" id="loader">
   <div class="lt">珠 江 · 雨 夜</div>
   <div class="ripple"></div>
+  <div class="lsub">正在生成城市 · 首次加载约需几秒</div>
 </div>
 
 <script>
@@ -23729,8 +23751,33 @@
                mix(hash21(i + vec2(0.0,1.0)), hash21(i + vec2(1.0,1.0)), f.x), f.y);
   }
 `;
-      var renderer = new WebGLRenderer({ antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      // 设备分级：触屏 + 小屏走轻量档，其余按原参数跑
+      var IS_TOUCH = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+      var MOBILE = IS_TOUCH && Math.min(window.innerWidth, window.innerHeight) < 760;
+      // WebGL 兜底：不支持就在加载页上说明，别留一片黑
+      var glOk = false;
+      try {
+        const c0 = document.createElement("canvas");
+        glOk = !!(c0.getContext("webgl2") || c0.getContext("webgl"));
+      } catch (e) {
+        glOk = false;
+      }
+      var renderer = null;
+      if (glOk) {
+        try {
+          renderer = new WebGLRenderer({ antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
+        } catch (e) {
+          renderer = null;
+        }
+      }
+      if (!renderer) {
+        const ld = document.getElementById("loader");
+        if (ld) {
+          ld.innerHTML = '<div class="lt">需 要 W e b G L</div><div class="lsub">当前浏览器或显卡不支持 WebGL<br>换最新版 Chrome / Edge / Safari 再试</div>';
+        }
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MOBILE ? 1.15 : 1.5));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.toneMapping = ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -23826,7 +23873,7 @@
         })
       );
       scene.add(sky);
-      var reflRT = new WebGLRenderTarget(768, 432, { type: HalfFloatType, depthBuffer: true });
+      var reflRT = new WebGLRenderTarget(MOBILE ? 384 : 768, MOBILE ? 216 : 432, { type: HalfFloatType, depthBuffer: true });
       var reflectCam = new PerspectiveCamera();
       var reflBias = new Matrix4().set(
         0.5,
@@ -25510,9 +25557,10 @@
         scene.add(mesh);
         rainLayers.push(mesh);
       }
-      addRain({ count: 1500, radius: 26, height: 38, len: 1.35, speed: 26, opacity: 0.16, color: 12177379 });
-      addRain({ count: 2200, radius: 70, height: 56, len: 0.95, speed: 20, opacity: 0.1, color: 11059414 });
-      addRain({ count: 1600, radius: 170, height: 90, len: 0.55, speed: 14, opacity: 0.055, color: 9677503 });
+      const RQ = MOBILE ? 0.55 : 1;
+      addRain({ count: Math.round(1500 * RQ), radius: 26, height: 38, len: 1.35, speed: 26, opacity: 0.16, color: 12177379 });
+      addRain({ count: Math.round(2200 * RQ), radius: 70, height: 56, len: 0.95, speed: 20, opacity: 0.1, color: 11059414 });
+      addRain({ count: Math.round(1600 * RQ), radius: 170, height: 90, len: 0.55, speed: 14, opacity: 0.055, color: 9677503 });
       for (const r of rainLayers) r.userData.baseOpacity = r.material.uniforms.uOpacity.value;
       var rainLevel = 0.55;
       var rainGate = 1;
@@ -26101,7 +26149,24 @@
       var lastX = 0;
       var lastY = 0;
       var idleTimer = 0;
+      // 双指捏合：手机上唯一的变焦方式，没有它手机只能看一个距离
+      var ptrs = new Map();
+      var pinchDist = 0;
+      var pinchFov = 0;
+      function ptrDist() {
+        const a = [...ptrs.values()];
+        return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      }
       renderer.domElement.addEventListener("pointerdown", (e) => {
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2) {
+          pinchDist = ptrDist();
+          pinchFov = FP.on ? FP.fov : rig.fov;
+          dragging = false;
+          tween = null;
+          return;
+        }
+        if (ptrs.size > 2) return;
         if (cine) {
           stopCine(true);
           hideHint();
@@ -26116,6 +26181,17 @@
         hideHint();
       });
       renderer.domElement.addEventListener("pointermove", (e) => {
+        if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size >= 2) {
+          const d = ptrDist();
+          if (pinchDist > 1 && d > 1) {
+            const nf = pinchFov * (pinchDist / d);
+            if (FP.on) FP.fov = MathUtils.clamp(nf, 46, 84);
+            else rig.fov = MathUtils.clamp(nf, 12, 92);
+          }
+          idleTimer = 0;
+          return;
+        }
         if (!dragging) return;
         const dx = e.clientX - lastX, dy = e.clientY - lastY;
         lastX = e.clientX;
@@ -26132,9 +26208,13 @@
         }
         idleTimer = 0;
       });
-      addEventListener("pointerup", () => {
-        dragging = false;
-      });
+      function endPtr(e) {
+        ptrs.delete(e.pointerId);
+        if (ptrs.size < 2) pinchDist = 0;
+        if (ptrs.size === 0) dragging = false;
+      }
+      addEventListener("pointerup", endPtr);
+      addEventListener("pointercancel", endPtr);
       renderer.domElement.addEventListener("wheel", (e) => {
         e.preventDefault();
         if (cine) {
@@ -26249,6 +26329,7 @@
       syncRain();
       var hintEl = document.getElementById("hint");
       var hintHidden = false;
+      if (MOBILE) hintEl.textContent = "单指拖动环视 · 双指缩放";
       function hideHint() {
         if (hintHidden) return;
         hintHidden = true;
@@ -26272,7 +26353,7 @@
       var composer = new EffectComposer(renderer, rt);
       composer.addPass(new RenderPass(scene, camera));
       var bloom = new UnrealBloomPass(
-        new Vector2(window.innerWidth, window.innerHeight),
+        new Vector2(window.innerWidth * (MOBILE ? 0.5 : 1), window.innerHeight * (MOBILE ? 0.5 : 1)),
         0.42,
         0.62,
         0.86
@@ -26701,11 +26782,13 @@
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
         composer.setSize(w, h);
-        bloom.setSize(w, h);
+        // 泛光本身是模糊的，半分辨率出图肉眼看不出差别，移动端省一半开销
+        const bl = MOBILE ? 0.5 : 1;
+        bloom.setSize(Math.round(w * bl), Math.round(h * bl));
         gradePass.uniforms.uRes.value.set(w, h);
         const dpr = renderer.getPixelRatio();
         const dw = Math.floor(w * dpr), dh = Math.floor(h * dpr);
-        const rw = 768;
+        const rw = MOBILE ? 384 : 768;
         reflRT.setSize(rw, Math.max(64, Math.round(rw / aspect2)));
         waterMat.uniforms.uRes.value.set(dw, dh);
         groundMat.uniforms.uRes.value.set(dw, dh);
@@ -26713,6 +26796,9 @@
       addEventListener("resize", onResize);
       onResize();
       var clock = new Clock();
+      var perfN = 0;
+      var perfT = 0;
+      var perfDone = false;
       var firstFrame = true;
       var FLICK = new URLSearchParams(location.search).has("flicker");
       var flickN = 0;
@@ -26795,6 +26881,18 @@
       function animate() {
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
+        // 帧率兜底：稳定跑两秒半还上不了 38 帧，就自动降一档分辨率
+        if (!perfDone && t > 2) {
+          perfN++;
+          perfT += dt;
+          if (perfT > 2.5) {
+            perfDone = true;
+            if (perfN / perfT < 38 && renderer.getPixelRatio() > 1) {
+              renderer.setPixelRatio(1);
+              onResize();
+            }
+          }
+        }
         updateCamera(dt);
         const pix = 2 * Math.tan(camera.fov * Math.PI / 360) / (window.innerHeight * renderer.getPixelRatio());
         for (const m of towerMats) m.uniforms.uPix.value = pix;
