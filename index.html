@@ -25030,8 +25030,8 @@
       }
       var boats = [];
       {
-        const hullMat = new MeshBasicMaterial({ color: 0x1e222d });
-        const hullTrim = new MeshBasicMaterial({ color: 0x4a5560 });
+        const hullMat = new MeshBasicMaterial({ color: 0x242a36 });
+        const hullTrim = new MeshBasicMaterial({ color: 0x5b6673 });
         const deckMat = new MeshBasicMaterial({ color: 0x2d303a });
         const deckHi = new MeshBasicMaterial({ color: 0x3a4150 });
         const winMat = new MeshBasicMaterial({ color: 0xffb268, transparent: true, opacity: 0.84 });
@@ -25063,6 +25063,27 @@
             const wl = new Mesh(new BoxGeometry(37, 0.16, 0.06), hullTrim);
             wl.position.set(-1, 1.5, sz);
             g.add(wl);
+            // 舷缘线：船身顶部的一道浅色包边，近看不会是一整块黑
+            const sheer = new Mesh(new BoxGeometry(37, 0.4, 0.05), deckHi);
+            sheer.position.set(-1, 3.42, sz);
+            g.add(sheer);
+          }
+          // 舷窗：一排暖色小窗，贴近看时把大片船身拆开
+          {
+            const portN = 13;
+            const portInst = new InstancedMesh(new SphereGeometry(0.3, 8, 8), glowMat, portN * 2);
+            const pm = new Matrix4();
+            let pi = 0;
+            for (let i = 0; i < portN; i++) {
+              const px = -17 + i * (34 / (portN - 1));
+              for (const sz of [-5.02, 5.02]) {
+                pm.makeScale(1, 1, 0.45);
+                pm.setPosition(px, 2.18, sz);
+                portInst.setMatrixAt(pi++, pm);
+              }
+            }
+            portInst.instanceMatrix.needsUpdate = true;
+            g.add(portInst);
           }
           // 舷侧灯带
           for (const sz of [-5.05, 5.05]) {
