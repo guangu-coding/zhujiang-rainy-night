@@ -269,6 +269,57 @@
   .pPanel button.on{ color:#fff; background:rgba(255,190,120,.16); border-color:rgba(255,200,140,.34); }
   body.cine .pPanel, body.wx .pPanel{ opacity:0; visibility:hidden; pointer-events:none; }
 
+  /* ---- 圣诞：界面配色 ---- */
+  body.xmas .tools button{ border-color:rgba(255,142,112,.34); color:#ffd9c4; }
+  body.xmas .tools button:hover{ background:rgba(255,110,80,.18); color:#fff; }
+  body.xmas .tools button.on{ color:#ffd2b0; border-color:rgba(255,170,130,.5); }
+  body.xmas .wxctl{ border-color:rgba(255,142,112,.30); }
+  body.xmas .dock{ border-color:rgba(255,142,112,.30); }
+  body.xmas .dock button.act{ color:#ffd0b8; }
+  body.xmas .dock button.show{ color:#a9e7c2; }
+  body.xmas .dock button.on::after{ background:linear-gradient(90deg,#ff5a4a,#ffd47c); box-shadow:0 0 12px rgba(255,120,80,.9); }
+  body.xmas .pPanel{ border-color:rgba(255,142,112,.30); }
+  body.xmas .pPanel button.on{ background:linear-gradient(180deg,rgba(255,90,70,.22),rgba(255,180,110,.14)); border-color:rgba(255,170,130,.42); }
+  body.xmas .brand{ text-shadow:0 2px 18px rgba(255,90,60,.30); }
+  body.xmas .brand span{ color:rgba(255,214,186,.62); }
+  body.xmas .rainctl input[type=range]{
+    background:linear-gradient(90deg, #ff6a52 var(--fill,55%), rgba(255,255,255,.15) var(--fill,55%));
+  }
+  body.xmas .rainctl input[type=range]::-webkit-slider-thumb{
+    background:#fff2e6; box-shadow:0 0 12px rgba(255,120,90,.9), 0 0 0 1px rgba(255,255,255,.6);
+  }
+
+  /* ---- 圣诞入场 ---- */
+  .xintro{
+    position:fixed; inset:0; z-index:70; background:#05070d;
+    display:grid; place-items:center;
+    opacity:0; pointer-events:none;
+    transition:opacity .55s ease;
+  }
+  .xintro.on{ opacity:1; pointer-events:auto; }
+  .xtitle{
+    text-align:center; opacity:0; transform:translateY(10px) scale(.985);
+    transition:opacity 1.1s ease, transform 1.6s cubic-bezier(.2,.7,.3,1);
+  }
+  .xtitle.on{ opacity:1; transform:none; }
+  .xtitle .mark{ font-size:12px; letter-spacing:.42em; padding-left:.42em; color:rgba(255,206,140,.72); }
+  .xtitle .mark i{ font-style:normal; color:#ff5a4a; }
+  .xtitle .mark b{ font-weight:400; color:#7fdca8; }
+  .xtitle h1{
+    margin:20px 0 0; font-size:clamp(30px,4.4vw,52px); font-weight:300;
+    letter-spacing:.40em; padding-left:.40em;
+    background:linear-gradient(180deg,#fff8ec,#f3c684 58%,#c68f4e);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .xtitle .en{ margin-top:18px; font-size:10.5px; letter-spacing:.60em; padding-left:.60em; color:rgba(255,226,192,.52); }
+  .xtitle .line{
+    width:0; height:1px; margin:28px auto 0;
+    background:linear-gradient(90deg,transparent,#f3c684,transparent);
+    transition:width 1.7s ease .35s;
+  }
+  .xtitle.on .line{ width:min(340px,54vw); }
+  body.xintro .hud{ opacity:0; pointer-events:none; transition:opacity .5s ease; }
+
   @media (max-width: 720px){
     /* 底栏改用横向滚动：按钮多的时候不再被屏幕右边截断 */
     .dock{
@@ -359,6 +410,14 @@
   <div class="lt">珠 江 · 雨 夜</div>
   <div class="ripple"></div>
   <div class="lsub">正在生成城市 · 首次加载约需几秒</div>
+</div>
+<div class="xintro" id="xintro">
+  <div class="xtitle">
+    <div class="mark"><i>●</i>&nbsp;&nbsp;❄&nbsp;&nbsp;<b>●</b></div>
+    <h1>圣诞快乐</h1>
+    <div class="en">MERRY CHRISTMAS</div>
+    <div class="line"></div>
+  </div>
 </div>
 
 <script>
@@ -24489,6 +24548,7 @@
               uTime: { value: 0 },
               uC1: { value: new Color(3135743) },
               uC2: { value: new Color(7300095) },
+              uXmas: { value: 0 },
               uFogColor: { value: FOG_COLOR },
               uFogDensity: { value: FOG_DENSITY }
             },
@@ -24501,7 +24561,7 @@
           gl_Position = projectionMatrix * viewMatrix * wp;
         }`,
             fragmentShader: `
-        uniform float uTime, uFogDensity;
+        uniform float uTime, uFogDensity, uXmas;
         uniform vec3 uC1, uC2, uFogColor;
         varying vec2 vUv; varying vec3 vW;
         void main(){
@@ -24522,6 +24582,16 @@
           vec3 c = mix(uC1, uC2, 0.34 + 0.18 * sin(b * 7.0 + t * 0.25));
 
           vec3 col = c * (lines * 1.05 * flow + 0.055);
+          // \u5723\u8BDE\uFF1A\u4E24\u9053\u5149\u6CBF\u5854\u8EAB\u81EA\u4E0B\u800C\u4E0A\u626B\u8FC7\uFF0C\u4E0E\u6865\u7D22\u4E0A\u7684\u6D41\u5149\u547C\u5E94
+          if (uXmas > 0.001) {
+            float s1 = fract(b * 0.9 - t * 0.13);
+            float s2 = fract(b * 0.9 - t * 0.13 + 0.5);
+            float g1 = smoothstep(0.62, 0.9, s1) * (1.0 - smoothstep(0.9, 1.0, s1));
+            float g2 = smoothstep(0.62, 0.9, s2) * (1.0 - smoothstep(0.9, 1.0, s2)) * 0.55;
+            float spark = (g1 + g2) * uXmas;
+            vec3 sc = mix(vec3(1.0, 0.50, 0.30), vec3(1.0, 0.84, 0.52), flow);
+            col += sc * spark * (lines * 2.4 + 0.10);
+          }
           float d = distance(vW, cameraPosition);
           float fg = 1.0 - exp(-pow(d * uFogDensity, 2.0));
           col *= (1.0 - fg * 0.55);
@@ -25779,6 +25849,9 @@
         }
         const cm = bridge.userData.cableMat;
         if (cm) cm.uniforms.uXmas.value = k;
+        const latX = gztGroup.userData.lattice;
+        if (latX) latX.uniforms.uXmas.value = k;
+        document.body.classList.toggle("xmas", k > 0.02);
         if (xmasTree) {
           xmasTree.visible = k > 0.01;
           xmasTree.material.opacity = k * 0.95;
@@ -25835,6 +25908,88 @@
           camera.updateProjectionMatrix();
         }
       }
+      // ---- 圣诞入场：黑屏 → 标题 → 穿越机运镜 ----
+      var xint = null;
+      function catmull(a, b, c, d, t) {
+        const t2 = t * t, t3 = t2 * t;
+        return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      }
+      function startXmasFlight() {
+        xint = {
+          u: 0,
+          seg: 1.32,
+          K: [
+            { p: [-30, 3.0, -60], l: [-420, 45, -215], fov: 74, roll: 0 },
+            { p: [-200, 7, -160], l: [-430, 80, -215], fov: 72, roll: -9 },
+            { p: [-392, 24, -192], l: [-560, 130, -215], fov: 70, roll: -17 },
+            { p: [-620, 44, -262], l: [-1098, 230, 58], fov: 68, roll: 13 },
+            { p: [-520, 46, -180], l: [112, 62, -330], fov: 70, roll: 18 },
+            { p: [-120, 30, -150], l: [340, 72, -430], fov: 68, roll: -11 },
+            { p: [40, 24, -130], l: [-60, 70, -360], fov: 66, roll: -14 },            { p: [0, 2.8, 0], l: [-508, 125, -294], fov: 60, roll: 0 }
+          ]
+        };
+      }
+      function finishXint() {
+        if (!xint) return;
+        const L = xint.K[xint.K.length - 1];
+        rig.pos.set(L.p[0], L.p[1], L.p[2]);
+        const dx = L.l[0] - L.p[0], dy = L.l[1] - L.p[1], dz = L.l[2] - L.p[2];
+        const len = Math.hypot(dx, dy, dz);
+        rig.bearing = Math.atan2(dx / len, -dz / len) * 180 / Math.PI;
+        rig.pitch = Math.asin(MathUtils.clamp(dy / len, -1, 1));
+        rig.fov = L.fov;
+        if (rigTarget) rigTarget.pos.copy(rig.pos);
+        xint = null;
+        document.body.classList.remove("xintro");
+        setActive("street");
+      }
+      function updateXint(dt) {
+        const K = xint.K, n = K.length;
+        xint.u += dt / xint.seg;
+        const u = Math.min(xint.u, n - 1);
+        const i = Math.min(Math.floor(u), n - 2);
+        const f = u - i;
+        const a = K[Math.max(0, i - 1)], b = K[i], c = K[i + 1], d = K[Math.min(n - 1, i + 2)];
+        camera.position.set(
+          catmull(a.p[0], b.p[0], c.p[0], d.p[0], f),
+          catmull(a.p[1], b.p[1], c.p[1], d.p[1], f),
+          catmull(a.p[2], b.p[2], c.p[2], d.p[2], f)
+        );
+        camera.lookAt(
+          catmull(a.l[0], b.l[0], c.l[0], d.l[0], f),
+          catmull(a.l[1], b.l[1], c.l[1], d.l[1], f),
+          catmull(a.l[2], b.l[2], c.l[2], d.l[2], f)
+        );
+        const es = f * f * (3 - 2 * f);
+        camera.rotateZ((b.roll + (c.roll - b.roll) * es) * Math.PI / 180);
+        camera.fov = b.fov + (c.fov - b.fov) * es;
+        camera.updateProjectionMatrix();
+        if (xint.u >= n - 1) finishXint();
+      }
+      function playXmasIntro() {
+        const ov = document.getElementById("xintro");
+        const tt = ov.querySelector(".xtitle");
+        document.body.classList.add("xintro");
+        ov.classList.add("on");
+        const live = () => document.body.classList.contains("xintro");
+        setTimeout(() => { if (live()) tt.classList.add("on"); }, 420);
+        setTimeout(() => { if (live()) tt.classList.remove("on"); }, 3200);
+        setTimeout(() => {
+          if (!live()) return;
+          ov.classList.remove("on");
+          startXmasFlight();
+        }, 3820);
+        setTimeout(() => { tt.classList.remove("on"); }, 7200);
+      }
+      // 点黑屏直接跳过整段入场
+      document.getElementById("xintro").addEventListener("click", () => {
+        const ov = document.getElementById("xintro");
+        ov.classList.remove("on");
+        ov.querySelector(".xtitle").classList.remove("on");
+        document.body.classList.remove("xintro");
+        if (!xint) startXmasFlight();
+        finishXint();
+      });
       var activeKey = "overview";
       var _tmpDir = new Vector3();
       var EYE = 2.85;
@@ -26566,7 +26721,14 @@
           xmasOn = !xmasOn;
           if (xmasOn) {
             bellTimer = 0;
-            bellNext = 1.6;
+            bellNext = 2.6;
+            playXmasIntro();
+          } else {
+            if (xint) finishXint();
+            const ov = document.getElementById("xintro");
+            ov.classList.remove("on");
+            ov.querySelector(".xtitle").classList.remove("on");
+            document.body.classList.remove("xintro");
           }
           setWeatherUI();
           return;
@@ -27082,6 +27244,10 @@
       var _fc = document.createElement("canvas");
       var _fcx = _fc.getContext("2d", { willReadFrequently: true });
       function updateCamera(dt) {
+        if (xint) {
+          updateXint(dt);
+          return;
+        }
         if (cine) {
           updateCine(dt);
           return;
