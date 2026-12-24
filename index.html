@@ -243,6 +243,28 @@
   }
   .dock button.show.on{ background:rgba(120,200,255,.16); color:#fff; }
 
+  /* ---- 机位面板 ---- */
+  .pPanel{
+    position:absolute; left:50%; bottom:78px;
+    transform:translateX(-50%) translateY(10px);
+    display:grid; grid-template-columns:repeat(4, auto); gap:6px;
+    padding:10px; border-radius:16px;
+    border:1px solid var(--line); background:rgba(9,13,20,.88);
+    box-shadow:0 16px 46px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    opacity:0; visibility:hidden; pointer-events:none;
+    transition:opacity .26s ease, transform .26s cubic-bezier(.4,0,.2,1), visibility .26s;
+  }
+  .pPanel.open{ opacity:1; visibility:visible; pointer-events:auto; transform:translateX(-50%); }
+  .pPanel button{
+    border:1px solid transparent; background:rgba(255,255,255,.05); cursor:pointer;
+    color:rgba(233,240,247,.72); font-family:inherit;
+    font-size:11.5px; letter-spacing:.08em; padding:8px 13px; border-radius:10px;
+    white-space:nowrap; transition:background .2s, color .2s, border-color .2s;
+  }
+  .pPanel button:hover{ background:rgba(255,255,255,.11); color:#fff; }
+  .pPanel button.on{ color:#fff; background:rgba(255,190,120,.16); border-color:rgba(255,200,140,.34); }
+  body.cine .pPanel, body.wx .pPanel{ opacity:0; visibility:hidden; pointer-events:none; }
+
   @media (max-width: 720px){
     /* 底栏改用横向滚动：按钮多的时候不再被屏幕右边截断 */
     .dock{
@@ -270,6 +292,11 @@
     .wxctl button{ padding:5px 9px; font-size:9.5px; letter-spacing:.1em; }
     .rainctl{ right:14px; top:100px; padding:6px 10px; gap:8px; }
     .rainctl input[type=range]{ width:64px; }
+    .pPanel{
+      grid-template-columns:repeat(2, 1fr); bottom:66px; padding:8px;
+      width:calc(100vw - 36px); max-width:340px;
+    }
+    .pPanel button{ padding:9px 10px; font-size:11px; }
   }
 </style>
 </head>
@@ -295,16 +322,22 @@
   </div>
   <div class="hint" id="hint">拖动环视 · 滚轮变焦 · 双击复位</div>
   <nav class="dock" id="dock">
-    <button data-preset="overview" class="on">全景总览</button>
-    <button data-preset="gzt">广州塔</button>
-    <button data-preset="cbd">珠江新城</button>
-    <button data-preset="bridge">猎德大桥</button>
-    <button data-preset="street">江畔步道</button>
+    <button id="btnPresets" class="pgrid">机位</button>
     <span class="sep"></span>
     <button id="btnCine" class="act">电影漫游</button>
     <button id="btnTL">延时</button>
     <button id="btnShow" class="show">灯光秀</button>
   </nav>
+  <div class="pPanel" id="pPanel">
+    <button data-preset="overview" class="on">全景总览</button>
+    <button data-preset="gzt">广州塔</button>
+    <button data-preset="cbd">珠江新城</button>
+    <button data-preset="bridge">猎德大桥</button>
+    <button data-preset="street">江畔步道</button>
+    <button data-preset="water">贴水面</button>
+    <button data-preset="river">双岸远眺</button>
+    <button data-preset="aerial">高空俯瞰</button>
+  </div>
 </div>
 
 <div class="cinecap" id="cinecap">珠 江 · 夜 航</div>
@@ -24688,9 +24721,39 @@
         scene.add(lib);
       }
       {
-        const deck = new Mesh(new BoxGeometry(420, 8, 150), new MeshBasicMaterial({ color: 659222 }));
+        // 江畔观景平台：原来是一整块近黑的板，从对岸看像江面上破了个洞
+        const deckSide = new MeshBasicMaterial({ color: 0x1b2532 });
+        const deckFace = new MeshBasicMaterial({ color: 0x39485c });
+        const deck = new Mesh(new BoxGeometry(420, 8, 150), deckSide);
         deck.position.set(-620, 5, -430);
         scene.add(deck);
+        const deckTop = new Mesh(new BoxGeometry(416, 0.6, 146), deckFace);
+        deckTop.position.set(-620, 9.1, -430);
+        scene.add(deckTop);
+        // 台地轮廓灯带：远看能读出这是一块平台，而不是黑洞
+        const platRim = new MeshBasicMaterial({
+          color: 0xffcf9a,
+          transparent: true,
+          opacity: 0.72,
+          blending: AdditiveBlending,
+          depthWrite: false,
+          fog: true
+        });
+        for (const [px, pz, rw, rd] of [[-620, -355.6, 420, 1.2], [-620, -504.4, 420, 1.2], [-829.4, -430, 1.2, 150], [-410.6, -430, 1.2, 150]]) {
+          const r = new Mesh(new BoxGeometry(rw, 1.0, rd), platRim);
+          r.position.set(px, 9.3, pz);
+          scene.add(r);
+        }
+        // 平台上的灯柱，给台地一点尺度感
+        for (let i = 0; i < 5; i++) {
+          const px = -800 + i * 90;
+          const pole = new Mesh(new CylinderGeometry(0.34, 0.46, 7, 6), deckFace);
+          pole.position.set(px, 12.6, -360);
+          scene.add(pole);
+          const lamp = new Mesh(new SphereGeometry(0.9, 8, 8), new MeshBasicMaterial({ color: 0xffd9a8, fog: true }));
+          lamp.position.set(px, 16.2, -360);
+          scene.add(lamp);
+        }
         const sailTex = (() => {
           const cv = document.createElement("canvas");
           cv.width = 32;
@@ -25594,7 +25657,9 @@
         cbd: { pos: V3(0, 2.9, -2.4), bearing: 311, pitch: 0.205, fov: 40, dur: 2400 },
         bridge: { pos: V3(46, 3, -1.8), bearing: 14, pitch: 0.075, fov: 50, dur: 2200 },
         street: { pos: V3(0, 2.8, 0), bearing: 300, pitch: 0.205, fov: 60, dur: 2200 },
-        aerial: { pos: V3(-60, 96, -40), bearing: 350, pitch: -0.16, fov: 52, dur: 2800 }
+        water: { pos: V3(0, 1.7, -110), bearing: 5.8, pitch: 0.068, fov: 66, dur: 2600 },
+        river: { pos: V3(30, 7, -60), bearing: 291.2, pitch: 0.053, fov: 58, dur: 2600 },
+        aerial: { pos: V3(-180, 300, 140), bearing: 355.6, pitch: -0.244, fov: 54, dur: 3200 }
       };
       var tween = null;
       function easeInOutCubic(t) {
@@ -26179,6 +26244,7 @@
         return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
       }
       renderer.domElement.addEventListener("pointerdown", (e) => {
+        togglePanel(false);
         ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (ptrs.size === 2) {
           pinchDist = ptrDist();
@@ -26270,6 +26336,7 @@
           if (cine) stopCine(true);
           else if (wx) finishWx();
           else if (FP.on) exitFP(true);
+          else if (pPanel.classList.contains("open")) togglePanel(false);
           return;
         }
         if (FP.on) {
@@ -26284,12 +26351,45 @@
       });
       addEventListener("blur", () => FP.keys.clear());
       var dock = document.getElementById("dock");
+      var pPanel = document.getElementById("pPanel");
+      var btnPresets = document.getElementById("btnPresets");
+      function togglePanel(force) {
+        const open = force === undefined ? !pPanel.classList.contains("open") : force;
+        pPanel.classList.toggle("open", open);
+        btnPresets.classList.toggle("on", open);
+      }
       function setActive(key) {
         activeKey = key;
         dock.querySelectorAll("button").forEach((b) => {
           b.classList.toggle("on", b.id === "btnShow" ? showOn : b.dataset.preset === key);
         });
+        pPanel.querySelectorAll("button").forEach((b) => {
+          b.classList.toggle("on", b.dataset.preset === key);
+        });
       }
+      btnPresets.addEventListener("click", () => {
+        if (wx) {
+          toast("天气转换中，稍等片刻");
+          return;
+        }
+        hideHint();
+        togglePanel();
+      });
+      pPanel.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-preset]");
+        if (!b) return;
+        if (wx) {
+          toast("天气转换中，稍等片刻");
+          return;
+        }
+        hideHint();
+        ensureAudio();
+        if (cine) stopCine(false);
+        if (FP.on) exitFP(false);
+        goTo(b.dataset.preset);
+        setActive(b.dataset.preset);
+        togglePanel(false);
+      });
       dock.addEventListener("click", (e) => {
         const b = e.target.closest("button");
         if (!b) return;
@@ -26299,6 +26399,7 @@
         }
         hideHint();
         ensureAudio();
+        if (b.id !== "btnPresets") togglePanel(false);
         if (b.id === "btnCine") {
           startCine();
           return;
